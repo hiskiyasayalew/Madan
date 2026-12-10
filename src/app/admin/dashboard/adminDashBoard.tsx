@@ -887,6 +887,86 @@ const showAlert = (
   setToast({ message, type, isOpen: true });
 };
 
+
+// --------------------------------------------------
+// INITIALIZE ADMIN DASHBOARD
+// --------------------------------------------------
+
+useEffect(() => {
+  let isMounted = true;
+
+  const initializeDashboard = async () => {
+    try {
+      // 1. Verify authenticated user
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError || !user) {
+        router.replace("/admin/login");
+        return;
+      }
+
+      if (!isMounted) return;
+
+      // 2. Fetch admin profile
+      const { data: adminProfile, error: profileError } =
+        await supabase
+          .from("users")
+          .select("*")
+          .eq("id", user.id)
+          .single();
+
+      if (profileError || !adminProfile) {
+        throw new Error(
+          profileError?.message || "Admin profile not found."
+        );
+      }
+
+      // 3. Verify admin role
+      if (adminProfile.role !== "admin") {
+        router.replace("/admin/login");
+        return;
+      }
+
+      if (!isMounted) return;
+
+      // 4. Populate authenticated user state
+      setCurrentUser(adminProfile);
+      setCurrentUserId(user.id);
+
+      // 5. Load dashboard data
+      await Promise.all([
+        fetchData(),
+        fetchLeaders(),
+      ]);
+
+    } catch (error) {
+      console.error(
+        "Admin dashboard initialization failed:",
+        error
+      );
+
+      if (isMounted) {
+        showAlert(
+          "Failed to initialize dashboard: " +
+            (error as Error).message,
+          "error"
+        );
+      }
+    }
+  };
+
+  initializeDashboard();
+
+  return () => {
+    isMounted = false;
+  };
+
+}, [router]);
+
+
   const handleManualCreateUser = async (formData: any) => {
     try { 
       const createdUser = await createAdminUser(formData);
