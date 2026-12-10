@@ -33,7 +33,10 @@ import {
   getLeaderFrontendCards,
   upsertLeaderFrontendCard,
   deleteLeaderFrontendCard,
-  uploadLeaderImage
+  uploadLeaderImage,
+  getDiscipleshipGroups,
+  upsertDiscipleshipGroup,
+  deleteDiscipleshipGroup
 } from "@/lib/adminActions";
 
 import { 
@@ -43,7 +46,7 @@ import {
   deleteEvent 
 } from "@/lib/eventActions";
 
-type TabType = 'dashboard' | 'users' | 'events' | 'requests' | 'sub-admins' | 'inventory' | 'leaders';
+type TabType = 'dashboard' | 'users' | 'events' | 'requests' | 'sub-admins' | 'inventory' | 'leaders'|'discipleship';
 
 const SERVICE_COLORS: any = {
   'Prayer': { bg: 'bg-emerald-500/10', text: 'text-emerald-400', border: 'border-emerald-500/20', hex: '#10b981' },
@@ -90,11 +93,11 @@ const ModalOverlay = ({ children, onClose, maxWidth = "max-w-2xl" }: { children:
 );
 
 // --- CREATE USER MODAL ---
-const CreateUserModal = ({ isOpen, onClose, onSave }: any) => {
+const CreateUserModal = ({ isOpen, onClose, onSave, groups }: any) => {
   const [formData, setFormData] = useState({
     full_name: "", username: "", email: "", password: "", phone: "", 
     gender: "Male", marital_status: "Single", age: "", city: "", subcity: "", woreda: "",
-    previous_church: "", baptism_date: "", baptism_place: "Madan"
+    previous_church: "", baptism_date: "", baptism_place: "Madan", discipleship_group_id: ""
   });
 
   if (!isOpen) return null;
@@ -187,6 +190,20 @@ const CreateUserModal = ({ isOpen, onClose, onSave }: any) => {
             <input className={fieldStyle} value={formData.previous_church} onChange={e => setFormData({...formData, previous_church: e.target.value})} />
           </div>
 
+          <div>
+            <label className={labelStyle}>Discipleship Group</label>
+            <select
+              className={fieldStyle}
+              value={formData.discipleship_group_id}
+              onChange={e => setFormData({ ...formData, discipleship_group_id: e.target.value })}
+            >
+              <option value="" className="bg-zinc-900">No group assigned</option>
+              {(groups || []).map((group: any) => (
+                <option key={group.id} value={group.id} className="bg-zinc-900">{group.name}</option>
+              ))}
+            </select>
+          </div>
+
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className={labelStyle}>Baptism Date</label>
@@ -268,7 +285,7 @@ const InventoryModal = ({ isOpen, onClose, item, onSave, onDelete }: any) => {
 };
 
 // --- REQUEST DETAIL MODAL ---
-const RequestDetailModal = ({ isOpen, request, onClose, onUpdate }: any) => {
+const RequestDetailModal = ({ isOpen, request, onClose, onUpdate, groups }: any) => {
   if (!isOpen || !request) return null;
   
   const InfoBlock = ({ label, value }: { label: string, value: string }) => (
@@ -298,6 +315,10 @@ const RequestDetailModal = ({ isOpen, request, onClose, onUpdate }: any) => {
           <InfoBlock label="Age" value={request.age} />
           <InfoBlock label="Baptism Date" value={request.baptism_date} />
           <InfoBlock label="Baptism Place" value={request.baptism_place} />
+          <InfoBlock
+            label="Discipleship Group"
+            value={groups?.find((group: any) => group.id === request.discipleship_group_id)?.name || "Not assigned"}
+          />
           <div className="col-span-2">
             <InfoBlock label="Previous Church" value={request.previous_church} />
           </div>
@@ -330,7 +351,7 @@ const RequestDetailModal = ({ isOpen, request, onClose, onUpdate }: any) => {
 };
 
 // --- USER DETAIL MODAL - FIXED for fluid editing ---
-const UserDetailModal = ({ isOpen, user, onClose, onEdit, onDelete }: any) => {
+const UserDetailModal = ({ isOpen, user, onClose, onEdit, onDelete, groups }: any) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editedUser, setEditedUser] = useState<any>(null);
 
@@ -418,6 +439,25 @@ const UserDetailModal = ({ isOpen, user, onClose, onEdit, onDelete }: any) => {
           </div>
           <div className="col-span-2">
             <InfoBlock label="Address" value={editedUser.address} editKey="address" isEditingEnabled={true} />
+          </div>
+          <div className="col-span-2 space-y-1">
+            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest font-mono">Discipleship Group</p>
+            {isEditing ? (
+              <select
+                className="w-full text-sm font-bold text-white bg-zinc-900 border border-white/10 rounded-lg px-3 py-2 outline-none focus:border-[#f97316]"
+                value={editedUser.discipleship_group_id || ""}
+                onChange={(e) => setEditedUser({ ...editedUser, discipleship_group_id: e.target.value || null })}
+              >
+                <option value="" className="bg-zinc-900">No group assigned</option>
+                {(groups || []).map((group: any) => (
+                  <option key={group.id} value={group.id} className="bg-zinc-900">{group.name}</option>
+                ))}
+              </select>
+            ) : (
+              <p className="text-sm font-bold text-white">
+                {groups?.find((group: any) => group.id === editedUser.discipleship_group_id)?.name || "Not assigned"}
+              </p>
+            )}
           </div>
           {user.role === 'sub-admin' && (
           <div className="col-span-2">
@@ -633,6 +673,9 @@ const AdminDashboard: React.FC = () => {
   const [subAdmins, setSubAdmins] = useState<any[]>([]);
   const [inventory, setInventory] = useState<any[]>([]);
   const [leaders, setLeaders] = useState<any[]>([]);
+  const [discipleshipGroups, setDiscipleshipGroups] = useState<any[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [groupForm, setGroupForm] = useState({ id: '', name: '', description: '' });
 
   // --- Message States ---
   const [messages, setMessages] = useState<any[]>([]);
@@ -686,7 +729,8 @@ const AdminDashboard: React.FC = () => {
   'Church Leaders',
   'Frontend Manager',
   'Finance Manager',
-  'Guest House manager'
+  'Guest House manager',
+  'staff'
 ];
 
   // Custom Calendar state
@@ -741,7 +785,7 @@ const AdminDashboard: React.FC = () => {
           // Fetch user details from profile
           const { data: profile } = await supabase
             .from('users')
-            .select('*')
+            .select('role')
             .eq('id', user.id)
             .single();
 
@@ -765,18 +809,22 @@ const AdminDashboard: React.FC = () => {
   // Fetch metrics and records
   const fetchData = async () => {
     try {
-      const [uData, rData, eData, sData, iData] = await Promise.all([
-          getAllUsers(), 
-          getPendingRequests(), 
-          getEvents(), 
-          getSubAdmins(),
-          getInventory()
+      // Load each dashboard dataset independently. A failure in one panel
+      // should not prevent the other panels from rendering.
+      const [uData, rData, eData, sData, iData, dData] = await Promise.all([
+        getAllUsers().catch((error) => { console.error("Users loading failed:", error); return []; }),
+        getPendingRequests().catch((error) => { console.error("Requests loading failed:", error); return []; }),
+        getEvents().catch((error) => { console.error("Events loading failed:", error); return []; }),
+        getSubAdmins().catch((error) => { console.error("Sub-admins loading failed:", error); return []; }),
+        getInventory().catch((error) => { console.error("Inventory loading failed:", error); return []; }),
+        getDiscipleshipGroups().catch((error) => { console.error("Discipleship groups loading failed:", error); return []; })
       ]);
       setUsers(uData || []); 
       setRequests(rData || []); 
       setEvents(eData || []); 
       setSubAdmins(sData || []);
-      setInventory(iData || []); 
+      setInventory(iData || []);
+      setDiscipleshipGroups(dData || []); 
     } catch (e) { 
       console.error("Data fetch exception:", e); 
     }
@@ -803,9 +851,9 @@ const AdminDashboard: React.FC = () => {
 
   const handleManualCreateUser = async (formData: any) => {
     try { 
-      await createAdminUser(formData); 
+      const createdUser = await createAdminUser(formData);
+      if (createdUser) setUsers((prev) => [createdUser, ...prev.filter((user) => user.id !== createdUser.id)]);
       setIsCreateUserModalOpen(false); 
-      fetchData(); 
       showAlert("Member registered successfully!", "success"); 
     } catch (err: any) { 
       showAlert("Error: " + err.message, "error"); 
@@ -814,8 +862,12 @@ const AdminDashboard: React.FC = () => {
 
   const handleEditUser = async (userId: string, updatedData: any) => {
     try { 
-      await updateUser(userId, updatedData); 
-      await fetchData(); 
+      const updatedUser = await updateUser(userId, updatedData);
+      if (updatedUser) {
+        setUsers((prev) => prev.map((user) => user.id === userId ? { ...user, ...updatedUser } : user));
+        setSubAdmins((prev) => prev.map((user) => user.id === userId ? { ...user, ...updatedUser } : user));
+        setSelectedUser((prev: any) => prev?.id === userId ? { ...prev, ...updatedUser } : prev);
+      } 
       setIsUserDetailModalOpen(false); 
       setSelectedUser(null); 
       showAlert("Member updated!", "success"); 
@@ -826,9 +878,9 @@ const AdminDashboard: React.FC = () => {
   
   const handleSaveInventory = async (formData: any) => {
     try {
-      await upsertInventoryItem(formData);
+      const savedItem = await upsertInventoryItem(formData);
+      if (savedItem) setInventory((prev) => [savedItem, ...prev.filter((item) => item.id !== savedItem.id)].sort((a, b) => String(a.category || '').localeCompare(String(b.category || ''))));
       setIsInventoryModalOpen(false);
-      fetchData();
       showAlert("Inventory updated successfully!", "success");
     } catch (e) {
       showAlert("Inventory save failed.", "error");
@@ -839,8 +891,8 @@ const AdminDashboard: React.FC = () => {
     if(confirm("Delete this item from inventory?")) {
       try {
         await deleteInventoryItem(id);
+        setInventory((prev) => prev.filter((item) => item.id !== id));
         setIsInventoryModalOpen(false);
-        fetchData();
         showAlert("Inventory item deleted.", "success");
       } catch (e) {
         showAlert("Deletion failed.", "error");
@@ -850,8 +902,10 @@ const AdminDashboard: React.FC = () => {
 
   const handleDeleteUser = async (userId: string) => {
     try { 
-      await deleteUser(userId); 
-      await fetchData(); 
+      await deleteUser(userId);
+      setUsers((prev) => prev.filter((user) => user.id !== userId));
+      setSubAdmins((prev) => prev.filter((user) => user.id !== userId));
+      if (selectedUser?.id === userId) { setSelectedUser(null); setIsUserDetailModalOpen(false); } 
       showAlert("Member deleted.", "success"); 
     } catch (err) { 
       showAlert("Deletion failed.", "error"); 
@@ -883,9 +937,14 @@ const AdminDashboard: React.FC = () => {
         });
       }
 
+      setRequests((prev) => prev.filter((item) => item.id !== id));
+      if (status === "approved") {
+        // Approval moves the profile into users; refresh only that dataset.
+        const refreshedUsers = await getAllUsers();
+        setUsers(refreshedUsers || []);
+      }
       setIsRequestDetailModalOpen(false);
       setSelectedRequest(null);
-      fetchData();
       showAlert(`Request ${status} successfully and email sent.`, "success");
     } catch (e) {
       showAlert("Update failed: " + (e as Error).message, "error");
@@ -899,13 +958,14 @@ const AdminDashboard: React.FC = () => {
 
       if (eventModalMode === 'create') {
         const { id, ...payload } = eventForm;
-        await createEvent(payload, currentUserId!);
+        const createdEvent = await createEvent(payload, currentUserId!);
+        if (createdEvent) setEvents((prev) => [...prev.filter((event) => event.id !== createdEvent.id), createdEvent].sort((a, b) => String(a.event_date).localeCompare(String(b.event_date))));
       } else {
-        await updateEvent(eventForm.id, eventForm, currentUserId!, userRole);
+        const updatedEvent = await updateEvent(eventForm.id, eventForm, currentUserId!, userRole);
+        if (updatedEvent) setEvents((prev) => prev.map((event) => event.id === eventForm.id ? { ...event, ...updatedEvent } : event).sort((a, b) => String(a.event_date).localeCompare(String(b.event_date))));
       }
 
       setIsEventModalOpen(false);
-      fetchData();
       showAlert("Success!", "success");
     } catch (err: any) {
       console.error('Event save error:', err);
@@ -918,8 +978,8 @@ const AdminDashboard: React.FC = () => {
 
     try {
       await deleteEvent(id, currentUserId!);
+      setEvents((prev) => prev.filter((event) => event.id !== id));
       setIsEventModalOpen(false);
-      fetchData();
       showAlert("Event deleted successfully", "success");
     } catch (err: any) {
       console.error('Delete error:', err);
@@ -1016,11 +1076,15 @@ const AdminDashboard: React.FC = () => {
 
   const handlePromote = async () => {
   try {
-    await promoteToSubAdmin(selectedUser.id, selectedRoles);
+    const result = await promoteToSubAdmin(selectedUser.id, selectedRoles);
+    if (result?.data) {
+      const updatedUser = result.data;
+      setUsers((prev) => prev.map((user) => user.id === updatedUser.id ? { ...user, ...updatedUser } : user));
+      setSubAdmins((prev) => [updatedUser, ...prev.filter((user) => user.id !== updatedUser.id)]);
+    }
     setIsPromoteModalOpen(false);
     setSelectedUser(null);
     setSelectedRoles([]);
-    fetchData();
     showAlert("Roles assigned successfully!", "success");
   } catch (e) {
     showAlert("Promotion failed", "error");
@@ -1029,10 +1093,65 @@ const AdminDashboard: React.FC = () => {
 
   const handleDemote = async (id: string) => { 
     if (confirm("Remove role privileges?")) { 
-      await demoteToUser(id); 
-      fetchData(); 
+      const updatedUser = await demoteToUser(id);
+      if (updatedUser) {
+        setUsers((prev) => prev.map((user) => user.id === id ? { ...user, ...updatedUser } : user));
+        setSubAdmins((prev) => prev.filter((user) => user.id !== id));
+      }
       showAlert("Role privileges demoted.", "success");
     } 
+  };
+
+  const handleSaveDiscipleshipGroup = async () => {
+    const name = groupForm.name.trim();
+    if (!name) {
+      showAlert("Please enter a group name.", "error");
+      return;
+    }
+
+    try {
+      const savedGroup = await upsertDiscipleshipGroup({
+        ...(groupForm.id ? { id: groupForm.id } : {}),
+        name,
+        description: groupForm.description.trim(),
+      });
+      if (savedGroup) {
+        setDiscipleshipGroups((prev) => [...prev.filter((group) => group.id !== savedGroup.id), savedGroup].sort((a, b) => String(a.name).localeCompare(String(b.name))));
+      }
+      setGroupForm({ id: '', name: '', description: '' });
+      showAlert(groupForm.id ? "Discipleship group updated." : "Discipleship group created.", "success");
+    } catch (error) {
+      showAlert("Could not save group: " + (error as Error).message, "error");
+    }
+  };
+
+  const handleDeleteDiscipleshipGroup = async (groupId: string) => {
+    const group = discipleshipGroups.find((item) => item.id === groupId);
+    if (!confirm(`Delete the group "${group?.name || "this group"}"?`)) return;
+
+    try {
+      await deleteDiscipleshipGroup(groupId);
+      setGroupForm((current) => current.id === groupId ? { id: '', name: '', description: '' } : current);
+      setDiscipleshipGroups((prev) => prev.filter((group) => group.id !== groupId));
+      setSelectedGroupId((current) => current === groupId ? null : current);
+      showAlert("Discipleship group deleted.", "success");
+    } catch (error) {
+      showAlert("Could not delete group. Check whether members are still assigned to it. " + (error as Error).message, "error");
+    }
+  };
+
+  const handleAssignDiscipleshipGroup = async (userId: string, groupId: string) => {
+    try {
+      const updatedUser = await updateUser(userId, { discipleship_group_id: groupId || null });
+      if (updatedUser) {
+        setUsers((prev) => prev.map((user) => user.id === userId ? { ...user, ...updatedUser } : user));
+        setSubAdmins((prev) => prev.map((user) => user.id === userId ? { ...user, ...updatedUser } : user));
+        setSelectedUser((prev: any) => prev?.id === userId ? { ...prev, ...updatedUser } : prev);
+      }
+      showAlert("Member's discipleship group updated.", "success");
+    } catch (error) {
+      showAlert("Could not update group assignment: " + (error as Error).message, "error");
+    }
   };
 
   // Custom Calendar Logics
@@ -1150,10 +1269,80 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
         onDelete={handleDeleteEvent} 
       />
 
-      <RequestDetailModal isOpen={isRequestDetailModalOpen} request={selectedRequest} onClose={() => setIsRequestDetailModalOpen(false)} onUpdate={handleStatusUpdate} />
-      <UserDetailModal isOpen={isUserDetailModalOpen} user={selectedUser} onClose={() => { setIsUserDetailModalOpen(false); setSelectedUser(null); }} onEdit={handleEditUser} onDelete={handleDeleteUser} />
-      <CreateUserModal isOpen={isCreateUserModalOpen} onClose={() => setIsCreateUserModalOpen(false)} onSave={handleManualCreateUser} />
+      <RequestDetailModal isOpen={isRequestDetailModalOpen} request={selectedRequest} groups={discipleshipGroups} onClose={() => setIsRequestDetailModalOpen(false)} onUpdate={handleStatusUpdate} />
+      <UserDetailModal isOpen={isUserDetailModalOpen} user={selectedUser} groups={discipleshipGroups} onClose={() => { setIsUserDetailModalOpen(false); setSelectedUser(null); }} onEdit={handleEditUser} onDelete={handleDeleteUser} />
+      <CreateUserModal isOpen={isCreateUserModalOpen} groups={discipleshipGroups} onClose={() => setIsCreateUserModalOpen(false)} onSave={handleManualCreateUser} />
       <InventoryModal isOpen={isInventoryModalOpen} onClose={() => setIsInventoryModalOpen(false)} item={selectedInventoryItem} onSave={handleSaveInventory} onDelete={handleDeleteInventory} />
+
+      {selectedGroupId && (() => {
+        const selectedGroup = discipleshipGroups.find((group) => group.id === selectedGroupId);
+        if (!selectedGroup) return null;
+        const groupMembers = users
+          .filter((member) => member.discipleship_group_id === selectedGroup.id)
+          .sort((a, b) => String(a.full_name || a.email || "").localeCompare(String(b.full_name || b.email || "")));
+
+        return (
+          <ModalOverlay onClose={() => setSelectedGroupId(null)} maxWidth="max-w-3xl">
+            <div className="flex items-start justify-between gap-4 p-6 md:p-8 border-b border-white/10">
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[#f97316]">Discipleship group details</p>
+                <h2 className="text-2xl md:text-3xl font-black text-white mt-2">{selectedGroup.name}</h2>
+                <p className="text-sm text-slate-400 mt-2">{selectedGroup.description || "No description has been added for this group."}</p>
+                <p className="text-xs text-slate-500 mt-3">{groupMembers.length} {groupMembers.length === 1 ? "member" : "members"} assigned</p>
+              </div>
+              <button type="button" onClick={() => setSelectedGroupId(null)} aria-label="Close group details" className="shrink-0 p-2 rounded-xl bg-white/5 text-slate-400 hover:text-white hover:bg-white/10">
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="p-6 md:p-8 overflow-y-auto">
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <div>
+                  <h3 className="text-sm font-black uppercase tracking-wider text-white">Group members</h3>
+                  <p className="text-xs text-slate-400 mt-1">Members currently assigned to this discipleship group.</p>
+                </div>
+                <span className="rounded-full bg-[#f97316]/10 text-[#f97316] px-3 py-1.5 text-xs font-black">{groupMembers.length}</span>
+              </div>
+
+              {groupMembers.length > 0 ? (
+                <div className="space-y-3">
+                  {groupMembers.map((member) => (
+                    <div key={member.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-bold text-white">{member.full_name || "Unnamed member"}</p>
+                          <p className="text-sm text-slate-400 break-all mt-1">{member.email || "No email available"}</p>
+                        </div>
+                        <div className="flex flex-wrap gap-2 text-xs">
+                          {member.phone && <span className="rounded-lg bg-white/5 px-3 py-2 text-slate-300">{member.phone}</span>}
+                          {member.role && <span className="rounded-lg bg-white/5 px-3 py-2 text-slate-300 capitalize">{String(member.role).replace(/_/g, " ")}</span>}
+                        </div>
+                      </div>
+                      {(member.gender || member.age || member.city) && (
+                        <div className="flex flex-wrap gap-x-5 gap-y-2 mt-3 pt-3 border-t border-white/5 text-xs text-slate-500">
+                          {member.gender && <span>Gender: {member.gender}</span>}
+                          {member.age && <span>Age: {member.age}</span>}
+                          {member.city && <span>City: {member.city}</span>}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] py-12 px-5 text-center">
+                  <Users size={30} className="mx-auto text-slate-600 mb-3" />
+                  <p className="font-bold text-slate-300">No members assigned yet</p>
+                  <p className="text-xs text-slate-500 mt-1">Assign members to this group from the Member Group Assignments section.</p>
+                </div>
+              )}
+            </div>
+
+            <div className="p-5 md:px-8 border-t border-white/10 flex justify-end">
+              <button type="button" onClick={() => setSelectedGroupId(null)} className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold">Close</button>
+            </div>
+          </ModalOverlay>
+        );
+      })()}
 
      {isPromoteModalOpen && (
   <ModalOverlay onClose={() => { setIsPromoteModalOpen(false); setSelectedRoles([]); }} maxWidth="max-w-md">
@@ -1191,14 +1380,18 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
         <div>
           <label className="text-xs font-black text-slate-400 uppercase tracking-wider font-mono">Assign Roles</label>
           <div className="mt-2 grid grid-cols-2 gap-2 max-h-48 overflow-y-auto p-3 bg-white/5 rounded-xl border border-white/10">
-            {ALL_ROLES.map(role => (
+           {ALL_ROLES.map(role => (
   <label key={role} className="flex items-center gap-2 text-sm font-medium text-slate-300 hover:text-white cursor-pointer">
     <input
       type="checkbox"
       checked={selectedRoles.includes(role)}
       onChange={(e) => {
         if (e.target.checked) {
-          setSelectedRoles(prev => [...prev, role]);
+          if (role === 'staff') {
+            setSelectedRoles(['staff']);
+          } else {
+            setSelectedRoles(prev => [...prev.filter(r => r !== 'staff'), role]);
+          }
         } else {
           setSelectedRoles(prev => prev.filter(r => r !== role));
         }
@@ -1257,6 +1450,7 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
               { id: 'users', icon: <Users />, label: 'Members' },
               { id: 'sub-admins', icon: <UserCheck />, label: 'Roles' },
               { id: 'leaders', icon: <Star />, label: 'Leaders' },
+              { id: 'discipleship', icon: <Users />, label: 'Discipleship' },
               { id: 'requests', icon: <Inbox />, label: 'Requests', hasBadge: hasPendingRequests },
               { id: 'inventory', icon: <Package />, label: 'Inventory' },
             ].map((item) => (
@@ -1316,6 +1510,7 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
               { id: 'users', icon: <Users size={18} />, label: 'Members' },
               { id: 'sub-admins', icon: <UserCheck size={18} />, label: 'Roles' },
               { id: 'leaders', icon: <Star size={18} />, label: 'Leaders' },
+              { id: 'discipleship', icon: <Users size={18} />, label: 'Groups' },
               { id: 'requests', icon: <Inbox size={18} />, label: 'Reqs', hasBadge: hasPendingRequests },
               { id: 'inventory', icon: <Package size={18} />, label: 'Inven' },
             ].map((item) => {
@@ -1381,12 +1576,13 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
             </div>
           </div>
           <div className="mt-6 flex justify-between items-center">
-            <h1 className="text-2xl md:text-3xl font-black text-white capitalize font-display tracking-tight">{activeTab === 'sub-admins' ? 'Roles & Leadership' : activeTab.replace('-', ' ')}</h1>
+            <h1 className="text-2xl md:text-3xl font-black text-white capitalize font-display tracking-tight">{activeTab === 'sub-admins' ? 'Roles & Leadership' : activeTab === 'discipleship' ? 'Discipleship Groups' : activeTab.replace('-', ' ')}</h1>
             <div className="flex gap-3">
               {activeTab === 'users' && <button type="button" onClick={() => setIsCreateUserModalOpen(true)} className="bg-[#f97316] text-white px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-orange-500/15 hover:bg-orange-600 transition-all text-xs uppercase tracking-wider"><UserPlus size={18} /> Register Member</button>}
               {activeTab === 'sub-admins' && <button type="button" onClick={() => { setSelectedUser(null); setIsPromoteModalOpen(true); }} className="bg-[#f97316] text-white px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-orange-500/15 hover:bg-orange-600 transition-all text-xs uppercase tracking-wider"><Star size={18} /> Assign New Role</button>}
               {activeTab === 'inventory' && <button type="button" onClick={() => { setSelectedInventoryItem(null); setIsInventoryModalOpen(true); }} className="bg-[#f97316] text-white px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-orange-500/15 hover:bg-orange-600 transition-all text-xs uppercase tracking-wider"><Plus size={18} /> Add Item</button>}
-              {activeTab === 'leaders' && (
+              {activeTab === 'discipleship' && <button type="button" onClick={() => setGroupForm({ id: '', name: '', description: '' })} className="bg-[#f97316] text-white px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-orange-500/15 hover:bg-orange-600 transition-all text-xs uppercase tracking-wider"><Plus size={18} /> New Group</button>}
+          {activeTab === 'leaders' && (
               <button 
                 type="button"
                 onClick={() => {
@@ -1617,6 +1813,7 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
                       <span className={`inline-block mt-2 px-2.5 py-0.5 rounded-lg text-[9px] font-black uppercase font-mono ${item.assigned_service === 'Church Leaders' ? 'bg-amber-500/10 text-amber-400' : item.role === 'sub-admin' ? 'bg-orange-500/10 text-[#f97316]' : 'bg-white/5 text-slate-400'}`}>
                         {item.assigned_service === 'Church Leaders' ? 'Church Leader' : item.role === 'sub-admin' ? 'Management' : item.role === 'admin' ? 'Admin' : 'Member'}
                       </span>
+                      <p className="text-[10px] text-slate-400 mt-2">Group: {discipleshipGroups.find((group) => group.id === item.discipleship_group_id)?.name || "Not assigned"}</p>
                     </div>
                     <button type="button" onClick={() => { setSelectedUser(item); setIsUserDetailModalOpen(true); }} className="p-2.5 bg-white/5 rounded-xl text-slate-400 hover:text-[#f97316] transition-colors"><Eye size={18} /></button>
                   </div>
@@ -1629,6 +1826,7 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
                     <tr className="text-left text-xs font-black uppercase tracking-widest text-slate-400 font-mono">
                       <th className="px-8 py-5">Full Identity</th>
                       <th className="px-8 py-5">Role</th>
+                      <th className="px-8 py-5">Discipleship Group</th>
                       <th className="px-8 py-5 text-right">Action</th>
                     </tr>
                   </thead>
@@ -1640,6 +1838,9 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
                           <span className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase font-mono ${item.assigned_service === 'Church Leaders' ? 'bg-amber-500/10 text-amber-400' : item.role === 'sub-admin' ? 'bg-orange-500/10 text-[#f97316]' : 'bg-white/5 text-slate-400'}`}>
                             {item.assigned_service === 'Church Leaders' ? 'Church Leader' : item.role === 'sub-admin' ? 'Management' : item.role === 'admin' ? 'Admin' : 'Member'}
                           </span>
+                        </td>
+                        <td className="px-8 py-5 text-sm text-slate-300">
+                          {discipleshipGroups.find((group) => group.id === item.discipleship_group_id)?.name || "Not assigned"}
                         </td>
                         <td className="px-8 py-5 text-right space-x-2">
                           <button type="button" onClick={() => { setSelectedUser(item); setIsUserDetailModalOpen(true); }} className="p-2 text-slate-400 hover:text-[#f97316] transition-colors"><Eye size={18} /></button>
@@ -1716,6 +1917,7 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
                    <tr className="text-left text-xs font-black uppercase tracking-widest text-slate-400 font-mono">
                      <th className="px-8 py-5">Requested By</th>
                      <th className="px-8 py-5">Email</th>
+                     <th className="px-8 py-5">Discipleship Group</th>
                      <th className="px-8 py-5 text-right">Action</th>
                    </tr>
                  </thead>
@@ -1724,14 +1926,129 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
                         <tr key={r.id} className="hover:bg-white/5 cursor-pointer transition-colors group" onClick={() => { setSelectedRequest(r); setIsRequestDetailModalOpen(true); }}>
                           <td className="px-8 py-5 font-bold text-white">{r.full_name}</td>
                           <td className="px-8 py-5 text-slate-400">{r.email}</td>
+                          <td className="px-8 py-5 text-sm text-slate-300">{discipleshipGroups.find((group) => group.id === r.discipleship_group_id)?.name || "Not assigned"}</td>
                           <td className="px-8 py-5 text-right">
                             <div className="bg-white/5 border border-white/10 text-[#f97316] px-4 py-2 rounded-xl inline-flex items-center gap-2 font-bold text-xs uppercase tracking-wider group-hover:bg-[#f97316] group-hover:text-white group-hover:border-[#f97316] transition-all">Review <ChevronRight size={14} /></div>
                           </td>
                         </tr>
                      ))}
-                     {requests.length === 0 && <tr><td colSpan={3} className="text-center py-20 text-slate-500 italic">No pending requests found.</td></tr>}
+                     {requests.length === 0 && <tr><td colSpan={4} className="text-center py-20 text-slate-500 italic">No pending requests found.</td></tr>}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {activeTab === 'discipleship' && (
+            <div className="space-y-8">
+              <div className="bg-zinc-950/45 backdrop-blur-3xl rounded-[2rem] border border-white/10 p-6 md:p-8 shadow-2xl">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                  <div>
+                    <h2 className="text-xl font-black text-white font-display uppercase tracking-tight">
+                      {groupForm.id ? "Edit Discipleship Group" : "Create Discipleship Group"}
+                    </h2>
+                    <p className="text-sm text-slate-400 mt-1">Create and manage the groups available during member registration.</p>
+                  </div>
+                  {groupForm.id && (
+                    <button type="button" onClick={() => setGroupForm({ id: '', name: '', description: '' })} className="text-xs font-bold text-slate-400 hover:text-white">
+                      Cancel editing
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Group Name *</label>
+                    <input
+                      value={groupForm.name}
+                      onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white outline-none focus:border-[#f97316]"
+                      placeholder="e.g. Group 1"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Description</label>
+                    <input
+                      value={groupForm.description}
+                      onChange={(e) => setGroupForm({ ...groupForm, description: e.target.value })}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white outline-none focus:border-[#f97316]"
+                      placeholder="Optional group description"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end mt-5">
+                  <button type="button" onClick={handleSaveDiscipleshipGroup} className="px-6 py-3 bg-[#f97316] hover:bg-orange-600 rounded-xl text-white text-xs font-black uppercase tracking-wider flex items-center gap-2">
+                    <Save size={16} /> {groupForm.id ? "Save Changes" : "Create Group"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {discipleshipGroups
+                  .filter((group) => `${group.name} ${group.description || ""}`.toLowerCase().includes(searchQuery.toLowerCase()))
+                  .map((group) => {
+                    const membersInGroup = users.filter((member) => member.discipleship_group_id === group.id);
+                    return (
+                      <div key={group.id} className="bg-white/5 border border-white/10 rounded-2xl p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <h3 className="font-black text-white text-lg">{group.name}</h3>
+                            <p className="text-xs text-slate-400 mt-1">{group.description || "No description"}</p>
+                          </div>
+                          <span className="shrink-0 text-[10px] font-black uppercase tracking-wider bg-[#f97316]/10 text-[#f97316] rounded-full px-3 py-1">
+                            {membersInGroup.length} members
+                          </span>
+                        </div>
+                        <div className="flex gap-2 mt-5 pt-4 border-t border-white/10">
+                          <button type="button" onClick={() => setSelectedGroupId(group.id)} className="flex-1 py-2 rounded-lg bg-[#f97316]/10 text-[#f97316] hover:bg-[#f97316]/20 text-xs font-bold flex items-center justify-center gap-2">
+                            <Eye size={14} /> View details
+                          </button>
+                          <button type="button" onClick={() => setGroupForm({ id: group.id, name: group.name, description: group.description || "" })} className="flex-1 py-2 rounded-lg bg-white/5 text-slate-300 hover:text-white text-xs font-bold flex items-center justify-center gap-2">
+                            <Edit2 size={14} /> Edit
+                          </button>
+                          <button type="button" onClick={() => handleDeleteDiscipleshipGroup(group.id)} className="flex-1 py-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 text-xs font-bold flex items-center justify-center gap-2">
+                            <Trash2 size={14} /> Delete
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                {discipleshipGroups.length === 0 && (
+                  <div className="col-span-full py-12 bg-white/5 rounded-2xl border border-dashed border-white/10 text-center text-slate-500 text-sm">
+                    No discipleship groups created yet.
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-zinc-950/45 rounded-[2rem] border border-white/10 overflow-hidden shadow-2xl">
+                <div className="p-6 border-b border-white/10">
+                  <h2 className="text-lg font-black text-white uppercase tracking-tight">Member Group Assignments</h2>
+                  <p className="text-xs text-slate-400 mt-1">Assign, change, or remove a member's discipleship group.</p>
+                </div>
+                <div className="divide-y divide-white/5">
+                  {users
+                    .filter((member) => member.role !== "admin" && (member.full_name || "").toLowerCase().includes(searchQuery.toLowerCase()))
+                    .map((member) => (
+                      <div key={member.id} className="p-4 md:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <p className="font-bold text-white">{member.full_name || member.email}</p>
+                          <p className="text-xs text-slate-400">{member.email}</p>
+                        </div>
+                        <select
+                          value={member.discipleship_group_id || ""}
+                          onChange={(e) => handleAssignDiscipleshipGroup(member.id, e.target.value)}
+                          className="w-full sm:w-64 bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-[#f97316]"
+                        >
+                          <option value="" className="bg-zinc-900">No group assigned</option>
+                          {discipleshipGroups.map((group) => (
+                            <option key={group.id} value={group.id} className="bg-zinc-900">{group.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  {users.filter((member) => member.role !== "admin").length === 0 && (
+                    <p className="p-8 text-center text-sm text-slate-500">No members available.</p>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -2161,15 +2478,16 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
                   className="text-xs text-red-400 hover:text-red-300 font-bold transition-colors"
                 >
                   Delete All
-                </button>
+                </button> 
               )}
             </div>
           </div>
         </div>
       )}
+      
       </main>
     </div>
   );
 };
 
-export default AdminDashboard;
+export default AdminDashboard;  

@@ -72,7 +72,7 @@ const DayEventsPopupModal = ({ isOpen, date, events, isServiceLead, isBlocked, u
   
   // Compute event roles from userData
   const eventRoles = userData?.assigned_service?.filter(
-    (s: string) => !['Finance Manager','Frontend Manager','Guest House manager'].includes(s)
+    (s: string) => !['Finance Manager','Frontend Manager','Guest House manager','staff'].includes(s)
   ) || [];
   
   if (!isOpen) return null;
@@ -465,18 +465,25 @@ export default function App() {
   is_featured: false,
 });
 
-  // Permissions logic
-const isFinanceManager = userData?.assigned_service?.includes('Finance Manager') ?? false;
-const isFrontendManager = userData?.assigned_service?.includes('Frontend Manager') ?? false;
-const isGuestHouseManager = userData?.assigned_service?.includes('Guest House manager') ?? false;
+ // Permissions logic
+const isStaff = userData?.assigned_service?.includes('staff') ?? false;
+const isFinanceManager = !isStaff && (userData?.assigned_service?.includes('Finance Manager') ?? false);
+const isFrontendManager = !isStaff && (userData?.assigned_service?.includes('Frontend Manager') ?? false);
+const isGuestHouseManager = !isStaff && (userData?.assigned_service?.includes('Guest House manager') ?? false);
 
-const eventRoles = userData?.assigned_service?.filter((s: string) => !['Finance Manager','Frontend Manager','Guest House manager'].includes(s)) || [];
+const eventRoles = isStaff
+  ? []
+  : userData?.assigned_service?.filter((s: string) => !['Finance Manager','Frontend Manager','Guest House manager','staff'].includes(s)) || [];
 const hasEventRole = eventRoles.length > 0;
-const isServiceLead = userData?.role === 'sub-admin' && hasEventRole;
+const isServiceLead = !isStaff && userData?.role === 'sub-admin' && hasEventRole;
 
 const [managementTab, setManagementTab] = useState<'finance' | 'frontend' | 'guesthouse'>('finance');
 
-
+useEffect(() => {
+    if (isStaff && (activeTab === 'church' || activeTab === 'messages')) {
+      setActiveTab('calendar');
+    }
+  }, [isStaff, activeTab]);
 
   
   // States for News Management
@@ -513,6 +520,7 @@ const [managementTab, setManagementTab] = useState<'finance' | 'frontend' | 'gue
   const [audioLoading, setAudioLoading] = useState(false);
 
 const handleSendMessage = async () => {
+  if (isStaff) return;
   if (!messageSubject.trim() || !messageContent.trim()) {
     showAlert(language === 'am' ? 'እባክዎ ርዕስ እና መልዕክት ያስገቡ' : 'Please enter both subject and message', 'error');
     return;
@@ -540,6 +548,7 @@ const handleSendMessage = async () => {
   const loadData = async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
+      let isStaffUser = false;
       if (user) {
         const { data: profile } = await supabase
           .from('users')
@@ -550,6 +559,7 @@ const handleSendMessage = async () => {
         if (profile) {
           setUserData(profile);
           setEditForm({ ...profile });
+          isStaffUser = profile?.assigned_service?.includes('staff') ?? false;
         } else {
           showAlert(language === 'am' ? 'መገለጫ ማግኘት አልተቻለም። እባክዎ ይግቡ።' : 'Failed to load profile. Please sign in.', "error");
           router.push('/login');
@@ -565,6 +575,15 @@ const handleSendMessage = async () => {
         setEvents(eventsData || []);
       } catch (e) {
         console.error("Error fetching events:", e);
+      }
+
+      if (!isStaffUser) {
+        try {
+          const latestSum = await getLatestSummary();
+          if (latestSum) setSummaryData(latestSum);
+        } catch (e) {
+          console.error("Error fetching summary:", e);
+        }
       }
 
       try {
@@ -587,7 +606,7 @@ const handleSendMessage = async () => {
         console.error("Error fetching news updates:", e);
       }
 
-      if (user) {
+     if (user && !isStaffUser) {
         const { data: currentProfile } = await supabase
           .from('users')
           .select('assigned_service')
@@ -609,6 +628,7 @@ const handleSendMessage = async () => {
     } finally { 
       setLoading(false); 
     }
+    
   };
   
   function getEthiopianDate(date: Date) {
@@ -1452,7 +1472,7 @@ const handleSaveCard = async () => {
         {/* =========================================================================
             2. CHURCH SUMMARY TAB - TRANSLATED
             ========================================================================= */}
-        {activeTab === 'church' && (
+        {!isStaff && activeTab === 'church' && (
           <div className="space-y-8 animate-fadeIn">
             <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 mt-[5%]">
               <div>
@@ -1509,7 +1529,7 @@ const handleSaveCard = async () => {
 {/* =========================================================================
     3. MESSAGE PANEL - REPLACES LEDGER
     ========================================================================= */}
-{activeTab === 'messages' && (
+{!isStaff && activeTab === 'messages' && (
   <div className="w-full max-w-4xl mx-auto animate-fadeIn space-y-8">
     <div className="text-center">
       <span className="text-[11px] font-black text-[#f97316] uppercase tracking-widest font-mono">
@@ -2220,15 +2240,19 @@ const handleSaveCard = async () => {
       {/* Sliding dynamic marker - update the translate positions */}
       <div className={`absolute left-0 w-10 sm:w-12 h-10 sm:h-12 bg-gradient-to-tr from-[#f97316] to-amber-500 rounded-full transition-all duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] z-0 shadow-lg shadow-orange-500/25
           ${activeTab === 'calendar' ? 'translate-x-0' : ''}
-          ${activeTab === 'church' ? 'translate-x-[52px] sm:translate-x-[72px]' : ''}
-          ${activeTab === 'messages' ? 'translate-x-[104px] sm:translate-x-[144px]' : ''}
-          ${activeTab === 'profileInfo' ? 'translate-x-[156px] sm:translate-x-[216px]' : ''}
+          ${!isStaff && activeTab === 'church' ? 'translate-x-[52px] sm:translate-x-[72px]' : ''}
+          ${!isStaff && activeTab === 'messages' ? 'translate-x-[104px] sm:translate-x-[144px]' : ''}
+          ${activeTab === 'profileInfo' ? (isStaff ? 'translate-x-[52px] sm:translate-x-[72px]' : 'translate-x-[156px] sm:translate-x-[216px]') : ''}
         `} 
       />
       <NavBtn icon="calendar" active={activeTab === 'calendar'} onClick={() => setActiveTab('calendar')} language={language} />
-      <NavBtn icon="church" active={activeTab === 'church'} onClick={() => setActiveTab('church')} language={language} />
-      {/* Changed from 'profile' to 'messages' */}
-      <NavBtn icon="messages" active={activeTab === 'messages'} onClick={() => setActiveTab('messages')} language={language} />
+      {!isStaff && (
+        <>
+          <NavBtn icon="church" active={activeTab === 'church'} onClick={() => setActiveTab('church')} language={language} />
+          {/* Changed from 'profile' to 'messages' */}
+          <NavBtn icon="messages" active={activeTab === 'messages'} onClick={() => setActiveTab('messages')} language={language} />
+        </>
+      )}
       <NavBtn icon="info" active={activeTab === 'profileInfo'} onClick={() => setActiveTab('profileInfo')} language={language} />
     </div>
     

@@ -35,6 +35,7 @@ export default function Home() {
   const welcomeFinished = useRef(false);
   const heroTimeMarker = useRef(0);
   const isWelcomeVisibleRef = useRef(false);
+  const welcomeStartedAtRef = useRef<number | null>(null);
 
   const fadeTrack = (audio: HTMLAudioElement | null, targetVol: number, duration: number, isHero: boolean) => {
     if (!audio) return;
@@ -61,6 +62,30 @@ export default function Home() {
     else welcomeFadeInterval.current = interval;
   };
 
+  const syncWelcomeToAnimation = useCallback((welcome: HTMLAudioElement) => {
+    if (welcomeStartedAtRef.current === null || welcomeFinished.current) return;
+    const expectedTime = Math.max(0, (Date.now() - welcomeStartedAtRef.current) / 1000);
+    if (Math.abs(welcome.currentTime - expectedTime) > 0.8) {
+      const applySeek = () => {
+        if (welcomeStartedAtRef.current === null || welcomeFinished.current) return;
+        const targetTime = Math.max(0, (Date.now() - welcomeStartedAtRef.current) / 1000);
+        if (isFinite(welcome.duration) && welcome.duration > 0) {
+          if (targetTime < welcome.duration) {
+            welcome.currentTime = targetTime;
+          }
+        } else {
+          welcome.currentTime = targetTime;
+        }
+      };
+
+      if (welcome.readyState >= 1) {
+        applySeek();
+      } else {
+        welcome.addEventListener("loadedmetadata", applySeek, { once: true });
+      }
+    }
+  }, []);
+
   const toggleMute = () => {
     const hero = heroAudioRef.current;
     const welcome = welcomeAudioRef.current;
@@ -73,6 +98,7 @@ export default function Home() {
 
       if (!hasUnlockedAudio.current) {
         if (isWelcomeVisibleRef.current && !welcomeFinished.current) {
+          syncWelcomeToAnimation(welcome);
           welcome.play().catch(() => {});
           hero.play().then(() => hero.pause()).catch(() => {});
         } else {
@@ -83,10 +109,15 @@ export default function Home() {
       }
 
       if (isWelcomeVisibleRef.current && !welcomeFinished.current) {
+        syncWelcomeToAnimation(welcome);
         welcome.play().catch(() => {});
         fadeTrack(welcome, 1, 800, false);
         fadeTrack(hero, 0, 600, true);
-        setTimeout(() => hero.pause(), 650);
+        setTimeout(() => {
+          if (isWelcomeVisibleRef.current && !welcomeFinished.current) {
+            hero.pause();
+          }
+        }, 650);
       } else {
         hero.play().catch(() => {});
         fadeTrack(hero, 1, 800, true);
@@ -107,15 +138,27 @@ export default function Home() {
   const playWelcomeAudio = useCallback(() => {
     if (welcomeFinished.current) return;
     isInsideWelcome.current = true;
+    if (welcomeStartedAtRef.current === null) {
+      welcomeStartedAtRef.current = Date.now();
+    }
     const hero = heroAudioRef.current;
     const welcome = welcomeAudioRef.current;
     if (!hero || !welcome) return;
 
     heroTimeMarker.current = hero.currentTime;
+    if (isMuted) {
+      hero.pause();
+      welcome.muted = true;
+      syncWelcomeToAnimation(welcome);
+      welcome.play().catch(() => {});
+      return;
+    }
+
     fadeTrack(hero, 0, 600, true);
     setTimeout(() => {
       if (isInsideWelcome.current && !welcomeFinished.current) {
         hero.pause();
+        syncWelcomeToAnimation(welcome);
         welcome.play().catch(() => {});
         if (!isMuted) {
           welcome.muted = false;
@@ -123,7 +166,7 @@ export default function Home() {
         }
       }
     }, 650);
-  }, [isMuted]);
+  }, [isMuted, syncWelcomeToAnimation]);
 
   // Fix 1: Return early and ignore resetting playhead if welcome has finished
   const stopWelcomeAudio = useCallback(() => {
@@ -144,6 +187,7 @@ export default function Home() {
   const restartWelcomeAudio = useCallback(() => {
     welcomeFinished.current = false;
     isInsideWelcome.current = true;
+    welcomeStartedAtRef.current = Date.now();
     const welcome = welcomeAudioRef.current;
     if (welcome) {
       welcome.pause();

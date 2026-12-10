@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { ShieldCheck, User, Lock, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { signInAsAdmin } from "../../lib/adminAuth";
+import Link from 'next/link';
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -84,14 +85,16 @@ export default function AdminLoginPage() {
       <div className="absolute -bottom-40 -left-40 w-96 h-40 bg-orange-600/5 rounded-full blur-3xl" />
 
       <div className="relative z-10 w-full max-w-md">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-10 h-20 rounded-3xl mb-4">
-            <img src="/MADAN-White.png" alt="" />
-          </div>
-          <p className="text-sm text-slate-400 mt-1 font-medium">
-            Church Management System
-          </p>
-        </div>
+  <div className="text-center mb-8">
+    <Link href="/" className="inline-block">
+      <div className="inline-flex items-center justify-center w-10 h-20 rounded-3xl mb-4">
+        <img src="/MADAN-White.png" alt="Logo" />
+      </div>
+      <p className="text-sm text-slate-400 mt-1 font-medium">
+        Church Management System
+      </p>
+    </Link>
+  </div>
 
         <div className="bg-zinc-900/80 backdrop-blur-3xl border border-white/10 rounded-[2rem] p-8 shadow-2xl shadow-black/50">
           <div className="mb-6">

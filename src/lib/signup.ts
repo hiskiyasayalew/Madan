@@ -1,3 +1,4 @@
+
 import { supabase } from './supabaseClient'
 
 export const signUpUser = async (formData: any) => {
@@ -19,7 +20,7 @@ export const signUpUser = async (formData: any) => {
     return { success: false }
   }
 
-  // 2. Insert into profiles (ADMIN SYSTEM LIVES HERE 👑)
+  // 2. Insert into profiles
   const { error: dbError } = await supabase
     .from("profiles")
     .insert([
@@ -29,7 +30,7 @@ export const signUpUser = async (formData: any) => {
         full_name: formData.fullName,
         email: formData.email,
         phone: formData.phone || null,
-         city: formData.city || null,       
+        city: formData.city || null,
         subcity: formData.subcity || null,
         woreda: formData.woreda || null,
         gender: formData.gender || null,
@@ -39,7 +40,10 @@ export const signUpUser = async (formData: any) => {
         baptism_date: formData.baptismDate || null,
         baptism_place: formData.baptismPlace || null,
 
-        // 👑 ADMIN SYSTEM CORE
+        // Discipleship group assignment
+        discipleship_group_id: formData.discipleshipGroupId || null,
+
+        // ADMIN SYSTEM CORE
         role: "user",
         status: "pending",
       },

@@ -170,6 +170,7 @@ albumsList: {
       confirmPassword: "Confirm Password",
       baptismDate: "Date of Baptism (dd/mm/yy)",
       baptismPlace: "Place of Baptism",
+      discipleshipGroup: "Discipleship Group",
       // Dropdown options
       male: "Male",
       female: "Female",
@@ -474,6 +475,7 @@ albumsList: {
       confirmPassword: "የይለፍ ቃል ያረጋግጡ",
       baptismDate: "የጥምቀት ቀን (ቀ/ወ/ዓ)",
       baptismPlace: "የጥምቀት ቦታ",
+      discipleshipGroup: "የደቀመዝሙርነት ቡድን",
       male: "ወንድ",
       female: "ሴት",
       single: "ያላገባ",

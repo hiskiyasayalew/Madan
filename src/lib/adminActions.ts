@@ -1,18 +1,81 @@
+
 "use server";
 
 import { createClient } from "@supabase/supabase-js";
+import { createServerClient } from "@supabase/ssr";
+import { cookies } from "next/headers";
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
+  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  }
 );
 
-// ... existing getPendingRequests and getAllUsers ...
+// --------------------------------------------------
+// ADMIN AUTHORIZATION
+// --------------------------------------------------
+
+async function verifyAdminAccess() {
+  const cookieStore = await cookies();
+
+  const supabaseServer = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll();
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) => {
+              cookieStore.set(name, value, options);
+            });
+          } catch {
+            // Cookie updates may not be available in this context.
+          }
+        },
+      },
+    }
+  );
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabaseServer.auth.getUser();
+
+  if (authError || !user) {
+    throw new Error("Unauthorized: Please sign in.");
+  }
+
+  const { data: adminUser, error } = await supabaseAdmin
+    .from("users")
+    .select("role")
+    .eq("id", user.id)
+    .single();
+
+  if (error || !adminUser || adminUser.role !== "admin") {
+    throw new Error("Forbidden: Admin access required.");
+  }
+
+  return user;
+}
+
+// --------------------------------------------------
+// FRONTEND CARDS
+// --------------------------------------------------
+
 export async function getFrontendCards() {
   const { data, error } = await supabaseAdmin
     .from("frontend_cards")
     .select("*")
     .order("created_at", { ascending: true });
+
   if (error) throw error;
   return data;
 }
@@ -20,8 +83,8 @@ export async function getFrontendCards() {
 export async function upsertFrontendCard(
   cardData: Record<string, unknown> & { id?: string }
 ) {
-  // Ensure we don't send a null ID for a new record
   const cleanData = { ...cardData };
+
   if (!cleanData.id) delete cleanData.id;
 
   const { data, error } = await supabaseAdmin
@@ -38,14 +101,20 @@ export async function deleteFrontendCard(id: string) {
     .from("frontend_cards")
     .delete()
     .eq("id", id);
+
   if (error) throw error;
 }
+
+// --------------------------------------------------
+// USERS
+// --------------------------------------------------
 
 export async function getAllUsers() {
   const { data, error } = await supabaseAdmin
     .from("users")
     .select("*")
     .order("created_at", { ascending: false });
+
   if (error) throw error;
   return data;
 }
@@ -55,34 +124,39 @@ export async function getPendingRequests() {
     .from("profiles")
     .select("*")
     .eq("status", "pending");
+
   if (error) throw error;
   return data;
 }
 
-// CREATE USER (Manual)
+// CREATE USER (MANUAL)
+
 export async function createAdminUser(
-  userData: Record<string, unknown> & { email: string; password?: string }
+  userData: Record<string, unknown> & {
+    email: string;
+    password?: string;
+    discipleship_group_id?: string | null;
+  }
 ) {
-  // 1. Create auth user with the specific password entered by the Admin
   const { data: authUser, error: authError } =
     await supabaseAdmin.auth.admin.createUser({
       email: userData.email,
-      password: userData.password || "TempPassword123!", // uses the admin's chosen password
+      password: userData.password || "TempPassword123!",
       email_confirm: true,
     });
 
   if (authError) throw authError;
 
-  // 2. Extract password so we do NOT send it to the public 'users' table
   const { password: _password, ...cleanUserData } = userData;
 
-  // 3. Insert into your users table
   const { data, error } = await supabaseAdmin
     .from("users")
     .insert([
       {
-        id: authUser.user.id, // 🔑 matches Auth UID
+        id: authUser.user.id,
         ...cleanUserData,
+        discipleship_group_id:
+          userData.discipleship_group_id || null,
         status: "active",
         role: "user",
       },
@@ -95,21 +169,33 @@ export async function createAdminUser(
 }
 
 // UPDATE USER
+
 export async function updateUser(
   id: string,
-  userData: Record<string, unknown>
+  userData: Record<string, unknown> & {
+    discipleship_group_id?: string | null;
+  }
 ) {
+  const updateData = { ...userData };
+
+  if ("discipleship_group_id" in userData) {
+    updateData.discipleship_group_id =
+      userData.discipleship_group_id ?? null;
+  }
+
   const { data, error } = await supabaseAdmin
     .from("users")
-    .update(userData)
+    .update(updateData)
     .eq("id", id)
     .select();
 
   if (error) throw error;
+
   return data[0];
 }
 
 // DELETE USER
+
 export async function deleteUser(id: string) {
   const { error } = await supabaseAdmin
     .from("users")
@@ -117,6 +203,7 @@ export async function deleteUser(id: string) {
     .eq("id", id);
 
   if (error) throw error;
+
   return { success: true };
 }
 
@@ -125,20 +212,28 @@ export async function getSubAdmins() {
     .from("users")
     .select("*")
     .or("role.eq.sub-admin, assigned_service.neq.{}");
+
   if (error) throw error;
   return data;
 }
 
-// lib/adminActions.ts
-export async function promoteToSubAdmin(userId: string, serviceTypes: string[]) {
+// PROMOTE TO SUB-ADMIN
+
+export async function promoteToSubAdmin(
+  userId: string,
+  serviceTypes: string[]
+) {
   try {
-    // Ensure we don't assign duplicates
     const uniqueRoles = [...new Set(serviceTypes)];
 
-    // If any role is a manager (not "Church Leaders"), grant sub-admin role
-    const hasManagerRole = uniqueRoles.some((s) => s !== "Church Leaders");
+    const hasManagerRole = uniqueRoles.some(
+      (s) => s !== "Church Leaders"
+    );
 
-    const updateData: { assigned_service: string[]; role: string } = {
+    const updateData: {
+      assigned_service: string[];
+      role: string;
+    } = {
       assigned_service: uniqueRoles,
       role: hasManagerRole ? "sub-admin" : "user",
     };
@@ -150,6 +245,7 @@ export async function promoteToSubAdmin(userId: string, serviceTypes: string[]) 
       .select();
 
     if (error) throw error;
+
     return { success: true, data: data[0] };
   } catch (err: unknown) {
     console.error("Promotion Action Failed:", err);
@@ -157,13 +253,16 @@ export async function promoteToSubAdmin(userId: string, serviceTypes: string[]) 
   }
 }
 
-// --- INVENTORY ACTIONS ---
+// --------------------------------------------------
+// INVENTORY ACTIONS
+// --------------------------------------------------
 
 export async function getInventory() {
   const { data, error } = await supabaseAdmin
     .from("inventory")
     .select("*")
     .order("category", { ascending: true });
+
   if (error) throw error;
   return data;
 }
@@ -172,6 +271,7 @@ export async function upsertInventoryItem(
   itemData: Record<string, unknown> & { id?: string }
 ) {
   const cleanData = { ...itemData };
+
   if (!cleanData.id) delete cleanData.id;
 
   const { data, error } = await supabaseAdmin
@@ -188,6 +288,7 @@ export async function deleteInventoryItem(id: string) {
     .from("inventory")
     .delete()
     .eq("id", id);
+
   if (error) throw error;
 }
 
@@ -205,8 +306,10 @@ export async function demoteToUser(userId: string) {
   return data[0];
 }
 
-// --- SERVICE SUMMARY ACTIONS ---
-// lib/adminActions.ts
+// --------------------------------------------------
+// SERVICE SUMMARY ACTIONS
+// --------------------------------------------------
+
 export async function getLatestSummary() {
   try {
     const { data, error } = await supabaseAdmin
@@ -214,12 +317,13 @@ export async function getLatestSummary() {
       .select("*")
       .order("service_date", { ascending: false })
       .limit(1)
-      .maybeSingle(); // maybeSingle prevents errors if no row is found
+      .maybeSingle();
 
     if (error) {
       console.error("Summary fetch error:", error);
-      return null; // Return null instead of throwing
+      return null;
     }
+
     return data;
   } catch {
     return null;
@@ -229,8 +333,8 @@ export async function getLatestSummary() {
 export async function updateServiceSummary(
   summaryData: Record<string, unknown> & { id?: string }
 ) {
-  // Ensure we don't send a null or empty ID property for a new record
   const cleanData = { ...summaryData };
+
   if (!cleanData.id) {
     delete cleanData.id;
   }
@@ -244,6 +348,7 @@ export async function updateServiceSummary(
     console.error("Database Error:", error.message);
     throw error;
   }
+
   return data[0];
 }
 
@@ -254,14 +359,20 @@ export async function deleteServiceSummary(id: string) {
     .eq("id", id);
 
   if (error) throw error;
+
   return { success: true };
 }
+
+// --------------------------------------------------
+// GUEST HOUSE RESERVATIONS
+// --------------------------------------------------
 
 export async function getReservations() {
   const { data, error } = await supabaseAdmin
     .from("guest_house_reservations")
     .select("*")
     .order("created_at", { ascending: false });
+
   if (error) throw error;
   return data;
 }
@@ -275,6 +386,7 @@ export async function updateReservationStatus(
     .update({ status })
     .eq("id", id)
     .select();
+
   if (error) throw error;
   return data[0];
 }
@@ -284,65 +396,77 @@ export async function deleteReservation(id: string) {
     .from("guest_house_reservations")
     .delete()
     .eq("id", id);
+
   if (error) throw error;
 }
 
-// ... existing updateRequestStatus ...
+// --------------------------------------------------
+// SIGNUP REQUESTS
+// --------------------------------------------------
+
 export async function updateRequestStatus(
   id: string,
   newStatus: "approved" | "rejected"
 ) {
-  // 1. Fetch the existing request data
   const { data: request, error: fetchError } = await supabaseAdmin
     .from("profiles")
     .select("*")
     .eq("id", id)
     .single();
 
-  if (fetchError || !request) throw new Error("Request not found");
+  if (fetchError || !request) {
+    throw new Error("Request not found");
+  }
 
-  // 2. If REJECTED, just delete the profile and (optionally) the auth user
   if (newStatus === "rejected") {
-    await supabaseAdmin.from("profiles").delete().eq("id", id);
-    // Optional: Delete from auth.users too if you want them totally gone
+    await supabaseAdmin
+      .from("profiles")
+      .delete()
+      .eq("id", id);
+
     await supabaseAdmin.auth.admin.deleteUser(id);
+
     return { success: true };
   }
 
-  // 3. If APPROVED
-  // Check if user already exists in the USERS table to prevent duplicates
   const { data: existingUser } = await supabaseAdmin
     .from("users")
     .select("id")
     .eq("email", request.email)
-    .single();
+    .maybeSingle();
 
   if (existingUser) {
-    // If they are already in the users table, just clean up the profiles table
-    await supabaseAdmin.from("profiles").delete().eq("id", id);
-    return { success: true, message: "User already existed in database." };
+    await supabaseAdmin
+      .from("profiles")
+      .delete()
+      .eq("id", id);
+
+    return {
+      success: true,
+      message: "User already existed in database.",
+    };
   }
 
-  // 4. Move data to the "users" table
-  // We use the ID from the profile because it matches the Auth UID created during signup
   const { error: insertError } = await supabaseAdmin
     .from("users")
     .insert([
       {
-        id: request.id, // Use the same ID from profiles/auth
+        id: request.id,
         full_name: request.full_name,
         username: request.username,
         email: request.email,
         phone: request.phone,
-        city: request.city, // Added
-        subcity: request.subcity, // Added
+        city: request.city,
+        subcity: request.subcity,
         woreda: request.woreda,
         gender: request.gender,
         age: request.age,
         marital_status: request.marital_status,
         previous_church: request.previous_church,
-        baptism_date: request.baptism_date, // Add this
+        baptism_date: request.baptism_date,
         baptism_place: request.baptism_place,
+        discipleship_group_id:
+          request.discipleship_group_id || null,
         status: "active",
         role: "user",
       },
@@ -353,16 +477,25 @@ export async function updateRequestStatus(
     throw new Error("Failed to move user to permanent table");
   }
 
-  // 5. Delete from profiles ONLY after the insert is successful
-  await supabaseAdmin.from("profiles").delete().eq("id", id);
+  const { error: deleteError } = await supabaseAdmin
+    .from("profiles")
+    .delete()
+    .eq("id", id);
+
+  if (deleteError) throw deleteError;
 
   return { success: true };
 }
 
-// Add these functions to your existing adminActions.ts
-export async function uploadLeaderImage(file: File, fileName: string) {
+// --------------------------------------------------
+// LEADER IMAGE UPLOADS
+// --------------------------------------------------
+
+export async function uploadLeaderImage(
+  file: File,
+  fileName: string
+) {
   try {
-    // Upload to storage using service role (bypasses RLS for upload)
     const { error } = await supabaseAdmin.storage
       .from("leader-images")
       .upload(fileName, file, {
@@ -375,10 +508,11 @@ export async function uploadLeaderImage(file: File, fileName: string) {
       throw error;
     }
 
-    // Get public URL
     const {
       data: { publicUrl },
-    } = supabaseAdmin.storage.from("leader-images").getPublicUrl(fileName);
+    } = supabaseAdmin.storage
+      .from("leader-images")
+      .getPublicUrl(fileName);
 
     return publicUrl;
   } catch (error) {
@@ -391,14 +525,21 @@ export async function deleteLeaderImage(imageUrl: string) {
   if (!imageUrl) return;
 
   const fileName = imageUrl.split("/").pop();
+
   if (!fileName) return;
 
   const { error } = await supabaseAdmin.storage
     .from("leader-images")
     .remove([fileName]);
 
-  if (error) console.error("Error deleting image:", error);
+  if (error) {
+    console.error("Error deleting image:", error);
+  }
 }
+
+// --------------------------------------------------
+// LEADER FRONTEND CARDS
+// --------------------------------------------------
 
 export async function getLeaderFrontendCards() {
   try {
@@ -408,6 +549,7 @@ export async function getLeaderFrontendCards() {
       .order("order", { ascending: true });
 
     if (error) throw error;
+
     return data;
   } catch (error) {
     console.error("Error fetching leaders:", error);
@@ -420,6 +562,7 @@ export async function upsertLeaderFrontendCard(
 ) {
   try {
     const cleanData = { ...cardData };
+
     if (!cleanData.id) delete cleanData.id;
 
     const { data, error } = await supabaseAdmin
@@ -428,6 +571,7 @@ export async function upsertLeaderFrontendCard(
       .select();
 
     if (error) throw error;
+
     return data[0];
   } catch (error) {
     console.error("Error upserting leader:", error);
@@ -443,6 +587,7 @@ export async function deleteLeaderFrontendCard(id: string) {
       .eq("id", id);
 
     if (error) throw error;
+
     return { success: true };
   } catch (error) {
     console.error("Error deleting leader:", error);
@@ -450,7 +595,9 @@ export async function deleteLeaderFrontendCard(id: string) {
   }
 }
 
-// lib/adminActions.ts
+// --------------------------------------------------
+// NEWS IMAGE UPLOADS
+// --------------------------------------------------
 
 export async function uploadNewsImage(
   file: File,
@@ -458,25 +605,29 @@ export async function uploadNewsImage(
   userId: string
 ) {
   try {
-    // 1. Check if user has Frontend Manager role
     const { data: user, error: userError } = await supabaseAdmin
       .from("users")
       .select("assigned_service")
       .eq("id", userId)
       .single();
 
-    if (userError || !user) throw new Error("User not found");
-    if (!user.assigned_service?.includes("Frontend Manager")) {
-      throw new Error("You do not have permission to upload news images.");
+    if (userError || !user) {
+      throw new Error("User not found");
     }
 
-    // 2. Upload
+    if (!user.assigned_service?.includes("Frontend Manager")) {
+      throw new Error(
+        "You do not have permission to upload news images."
+      );
+    }
+
     const { error } = await supabaseAdmin.storage
       .from("frontend-assets")
       .upload(`news-assets/${fileName}`, file, {
         cacheControl: "3600",
         upsert: true,
       });
+
     if (error) throw error;
 
     const {
@@ -484,9 +635,129 @@ export async function uploadNewsImage(
     } = supabaseAdmin.storage
       .from("frontend-assets")
       .getPublicUrl(`news-assets/${fileName}`);
+
     return publicUrl;
   } catch (error) {
     console.error("Upload failed:", error);
     throw error;
   }
+}
+
+// --------------------------------------------------
+// DISCIPLESHIP GROUPS
+// --------------------------------------------------
+
+export async function getDiscipleshipGroups() {
+  await verifyAdminAccess();
+
+  const { data, error } = await supabaseAdmin
+    .from("discipleship_groups")
+    .select("*")
+    .order("name", { ascending: true });
+
+  if (error) {
+    console.error("Error fetching discipleship groups:", error);
+    throw error;
+  }
+
+  return data ?? [];
+}
+
+export async function upsertDiscipleshipGroup(group: {
+  id?: string;
+  name: string;
+  description?: string;
+}) {
+  await verifyAdminAccess();
+
+  const groupData = {
+    name: group.name.trim(),
+    description: group.description?.trim() || "",
+  };
+
+  if (!groupData.name) {
+    throw new Error("Group name is required.");
+  }
+
+  if (group.id) {
+    const { data, error } = await supabaseAdmin
+      .from("discipleship_groups")
+      .update(groupData)
+      .eq("id", group.id)
+      .select()
+      .single();
+
+    if (error) {
+      console.error("Discipleship group update error:", error);
+      throw new Error(error.message);
+    }
+
+    return data;
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from("discipleship_groups")
+    .insert([groupData])
+    .select()
+    .single();
+
+  if (error) {
+    console.error("Discipleship group creation error:", error);
+    throw new Error(error.message);
+  }
+
+  return data;
+}
+
+export async function deleteDiscipleshipGroup(id: string) {
+  await verifyAdminAccess();
+
+  const { error } = await supabaseAdmin
+    .from("discipleship_groups")
+    .delete()
+    .eq("id", id);
+
+  if (error) {
+    console.error("Discipleship group deletion error:", error);
+    throw new Error(error.message);
+  }
+
+  return { success: true };
+}
+
+export async function assignUserToDiscipleshipGroup(
+  userId: string,
+  groupId: string
+) {
+  await verifyAdminAccess();
+
+  const { error } = await supabaseAdmin
+    .from("users")
+    .update({ discipleship_group_id: groupId })
+    .eq("id", userId);
+
+  if (error) {
+    console.error("Group assignment error:", error);
+    throw new Error(error.message);
+  }
+
+  return { success: true };
+}
+
+export async function removeUserFromDiscipleshipGroup(
+  userId: string
+) {
+  await verifyAdminAccess();
+
+  const { error } = await supabaseAdmin
+    .from("users")
+    .update({ discipleship_group_id: null })
+    .eq("id", userId);
+
+  if (error) {
+    console.error("Group removal error:", error);
+    throw new Error(error.message);
+  }
+
+  return { success: true };
 }
