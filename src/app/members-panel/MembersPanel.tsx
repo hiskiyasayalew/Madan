@@ -407,6 +407,9 @@ export default function App() {
   const [messageSubject, setMessageSubject] = useState('');
   const [messageContent, setMessageContent] = useState('');
   const [isSendingMessage, setIsSendingMessage] = useState(false);
+  const [telegramLinkLoading, setTelegramLinkLoading] = useState(false);
+  const [telegramLink, setTelegramLink] = useState<string | null>(null);
+  const [telegramLinkExpiresAt, setTelegramLinkExpiresAt] = useState<string | null>(null);
   
 
   const [userData, setUserData] = useState<any>(null);
@@ -518,6 +521,43 @@ useEffect(() => {
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [audioUploading, setAudioUploading] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
+
+const handleCreateTelegramLink = async () => {
+  setTelegramLinkLoading(true);
+  setTelegramLink(null);
+  setTelegramLinkExpiresAt(null);
+
+  try {
+    const response = await fetch('/api/telegram/link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const result = await response.json();
+
+    if (!response.ok || !result.success || !result.url) {
+      throw new Error(result.error || 'Could not create your Telegram connection link.');
+    }
+
+    setTelegramLink(result.url);
+    setTelegramLinkExpiresAt(result.expiresAt || null);
+    showAlert(
+      language === 'am'
+        ? 'የቴሌግራም ማገናኛ ተፈጥሯል። ከታች ያለውን አገናኝ ይክፈቱ።'
+        : 'Your Telegram connection link is ready. Open the link below.',
+      'success'
+    );
+  } catch (error) {
+    console.error('Telegram connection link error:', error);
+    showAlert(
+      error instanceof Error
+        ? error.message
+        : (language === 'am' ? 'የቴሌግራም ማገናኛ መፍጠር አልተሳካም።' : 'Could not create your Telegram connection link.'),
+      'error'
+    );
+  } finally {
+    setTelegramLinkLoading(false);
+  }
+};
 
 const handleSendMessage = async () => {
   if (isStaff) return;
@@ -2183,6 +2223,65 @@ const handleSaveCard = async () => {
                 </div>
               </div>
             )}
+
+            {/* TELEGRAM ACCOUNT CONNECTION */}
+            <div className="bg-zinc-950/45 backdrop-blur-3xl border border-white/10 rounded-[2.5rem] p-8 md:p-10 shadow-2xl max-w-4xl mx-auto">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
+                <div className="max-w-2xl">
+                  <h3 className="text-lg font-black text-white uppercase tracking-tight font-display">
+                    {language === 'am' ? 'ቴሌግራምን ከመለያዎ ጋር ያገናኙ' : 'Connect Your Telegram Account'}
+                  </h3>
+                  <p className="text-sm text-slate-400 mt-2 leading-relaxed">
+                    {language === 'am'
+                      ? 'ከቤተ ክርስቲያኑ ኦፊሴላዊ ቦት ማሳወቂያዎችን ለመቀበል የቴሌግራም መለያዎን ያገናኙ።'
+                      : 'Connect your Telegram account to receive official church notifications from the MadanChurch bot.'}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-2">
+                    {language === 'am'
+                      ? 'አገናኙን ከከፈቱ በኋላ በቴሌግራም ላይ Start የሚለውን ይጫኑ።'
+                      : 'After opening the link, press Start in Telegram to complete the connection.'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCreateTelegramLink}
+                  disabled={telegramLinkLoading}
+                  className="shrink-0 bg-[#f97316] hover:bg-orange-600 text-white px-6 py-3 rounded-xl font-bold transition-all shadow-md text-xs uppercase tracking-wider disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {telegramLinkLoading
+                    ? (language === 'am' ? 'እየተፈጠረ ነው...' : 'Generating Link...')
+                    : (language === 'am' ? 'ቴሌግራምን አገናኝ' : 'Connect Telegram')}
+                </button>
+              </div>
+
+              {telegramLink && (
+                <div className="mt-6 p-5 bg-white/5 border border-white/10 rounded-2xl">
+                  <p className="text-sm font-bold text-white">
+                    {language === 'am' ? 'የማገናኛ አገናኝዎ ዝግጁ ነው' : 'Your connection link is ready'}
+                  </p>
+                  <a
+                    href={telegramLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center mt-3 px-5 py-3 rounded-xl bg-[#229ED9] hover:bg-[#168ac2] text-white text-xs font-black uppercase tracking-wider transition-colors"
+                  >
+                    {language === 'am' ? 'ቴሌግራምን ክፈት' : 'Open Telegram'}
+                  </a>
+                  {telegramLinkExpiresAt && (
+                    <p className="text-[11px] text-slate-500 mt-3">
+                      {language === 'am' ? 'አገናኙ የሚያበቃው፦ ' : 'This link expires: '}
+                      {new Date(telegramLinkExpiresAt).toLocaleString()}
+                    </p>
+                  )}
+                  <p className="text-xs text-amber-400 mt-3">
+                    {language === 'am'
+                      ? 'አገናኙ አንድ ጊዜ ብቻ የሚሰራ እና በ10 ደቂቃ የሚያበቃ ነው።'
+                      : 'This link is single-use and expires after 10 minutes. If it expires, generate a new one.'}
+                  </p>
+                </div>
+              )}
+            </div>
 
             {/* SHARED PROFILE DATA CARD */}
             <div className="bg-zinc-950/45 backdrop-blur-3xl border border-white/10 rounded-[2.5rem] p-8 md:p-10 shadow-2xl max-w-4xl mx-auto">
