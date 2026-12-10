@@ -31,7 +31,7 @@ const Hero = () => {
     setAssetLoaded(true);
   }}
 >
-  <source src="/Hero.mp4" type="video/mp4" />
+  <source src="/Hero1.mp4" type="video/mp4" />
 </video>
       
       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none" />

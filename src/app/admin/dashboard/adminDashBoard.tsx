@@ -36,7 +36,15 @@ import {
   uploadLeaderImage,
   getDiscipleshipGroups,
   upsertDiscipleshipGroup,
-  deleteDiscipleshipGroup
+  deleteDiscipleshipGroup,
+  getGeneralAssemblyMembers,
+  getAvailableGeneralAssemblyUsers,
+  addGeneralAssemblyMember,
+  removeGeneralAssemblyMember,
+  getAgelgayochMembers,
+  getAvailableAgelgayochUsers,
+  addAgelgayochMember,
+  removeAgelgayochMember,
 } from "@/lib/adminActions";
 
 import { 
@@ -46,7 +54,17 @@ import {
   deleteEvent 
 } from "@/lib/eventActions";
 
-type TabType = 'dashboard' | 'users' | 'events' | 'requests' | 'sub-admins' | 'inventory' | 'leaders'|'discipleship';
+type TabType =
+  | 'dashboard'
+  | 'users'
+  | 'events'
+  | 'requests'
+  | 'sub-admins'
+  | 'inventory'
+  | 'leaders'
+  | 'discipleship'
+  | 'general-assembly'
+  | 'agelgayoch';
 
 const SERVICE_COLORS: any = {
   'Prayer': { bg: 'bg-emerald-500/10', text: 'text-emerald-400', border: 'border-emerald-500/20', hex: '#10b981' },
@@ -682,6 +700,16 @@ const AdminDashboard: React.FC = () => {
   const [isMessagesPanelOpen, setIsMessagesPanelOpen] = useState(false);
   const [messageCount, setMessageCount] = useState(0);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
+
+  const [generalAssemblyMembers, setGeneralAssemblyMembers] = useState<any[]>([]);
+const [availableGeneralAssemblyUsers, setAvailableGeneralAssemblyUsers] = useState<any[]>([]);
+const [isGeneralAssemblyModalOpen, setIsGeneralAssemblyModalOpen] = useState(false);
+const [addingGeneralAssemblyUserId, setAddingGeneralAssemblyUserId] = useState<string | null>(null);
+
+const [agelgayochMembers, setAgelgayochMembers] = useState<any[]>([]);
+const [availableAgelgayochUsers, setAvailableAgelgayochUsers] = useState<any[]>([]);
+const [isAgelgayochModalOpen, setIsAgelgayochModalOpen] = useState(false);
+const [addingAgelgayochUserId, setAddingAgelgayochUserId] = useState<string | null>(null);
   
 
   // Toast State
@@ -775,79 +803,89 @@ const AdminDashboard: React.FC = () => {
   };
 
   // Unified Mount logic to pull Supabase User details securely
-  useEffect(() => {
-    const loadSessionAndData = async () => {
-      try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          setCurrentUserId(user.id);
-          
-          // Fetch user details from profile
-          const { data: profile } = await supabase
-            .from('users')
-            .select('role')
-            .eq('id', user.id)
-            .single();
+// Fetch metrics and records
+// Fetch metrics and records
+const fetchData = async () => {
+  try {
+    const [
+      uData,
+      rData,
+      eData,
+      sData,
+      iData,
+      dData,
+      gData,
+      aData
+    ] = await Promise.all([
+      getAllUsers().catch((error) => {
+        console.error("Users loading failed:", error);
+        return [];
+      }),
+      getPendingRequests().catch((error) => {
+        console.error("Requests loading failed:", error);
+        return [];
+      }),
+      getEvents().catch((error) => {
+        console.error("Events loading failed:", error);
+        return [];
+      }),
+      getSubAdmins().catch((error) => {
+        console.error("Sub-admins loading failed:", error);
+        return [];
+      }),
+      getInventory().catch((error) => {
+        console.error("Inventory loading failed:", error);
+        return [];
+      }),
+      getDiscipleshipGroups().catch((error) => {
+        console.error("Discipleship groups loading failed:", error);
+        return [];
+      }),
+      getGeneralAssemblyMembers().catch((error) => {
+        console.error("General Assembly loading failed:", error);
+        return [];
+      }),
+      getAgelgayochMembers().catch((error) => {
+        console.error("Agelgayoch loading failed:", error);
+        return [];
+      })
+    ]);
 
-          if (profile) {
-            setCurrentUser(profile);
-          }
-        } else {
-          router.push('/admin/login');
-        }
-      } catch (err) {
-        console.error("Session lookup error:", err);
-        router.push('/admin/login');
-      }
-    };
-    
-    loadSessionAndData();
-    fetchData();
-    fetchLeaders();
-  }, [router]);
+    setUsers(uData || []);
+    setRequests(rData || []);
+    setEvents(eData || []);
+    setSubAdmins(sData || []);
+    setInventory(iData || []);
+    setDiscipleshipGroups(dData || []);
+    setGeneralAssemblyMembers(gData || []);
+    setAgelgayochMembers(aData || []);
 
-  // Fetch metrics and records
-  const fetchData = async () => {
-    try {
-      // Load each dashboard dataset independently. A failure in one panel
-      // should not prevent the other panels from rendering.
-      const [uData, rData, eData, sData, iData, dData] = await Promise.all([
-        getAllUsers().catch((error) => { console.error("Users loading failed:", error); return []; }),
-        getPendingRequests().catch((error) => { console.error("Requests loading failed:", error); return []; }),
-        getEvents().catch((error) => { console.error("Events loading failed:", error); return []; }),
-        getSubAdmins().catch((error) => { console.error("Sub-admins loading failed:", error); return []; }),
-        getInventory().catch((error) => { console.error("Inventory loading failed:", error); return []; }),
-        getDiscipleshipGroups().catch((error) => { console.error("Discipleship groups loading failed:", error); return []; })
-      ]);
-      setUsers(uData || []); 
-      setRequests(rData || []); 
-      setEvents(eData || []); 
-      setSubAdmins(sData || []);
-      setInventory(iData || []);
-      setDiscipleshipGroups(dData || []); 
-    } catch (e) { 
-      console.error("Data fetch exception:", e); 
-    }
-  };
+  } catch (error) {
+    console.error("Dashboard data loading failed:", error);
+  }
+};
 
-  const fetchLeaders = async () => {
-    try {
-      const data = await getLeaderFrontendCards();
-      setLeaders(data || []);
-    } catch (error) {
-      console.error('Error fetching leaders:', error);
-    }
-  };
+const fetchLeaders = async () => {
+  try {
+    const data = await getLeaderFrontendCards();
+    setLeaders(data || []);
+  } catch (error) {
+    console.error('Error fetching leaders:', error);
+  }
+};
 
-  // Logout function
-  const handleLogout = async () => {
-    await supabase.auth.signOut();
-    router.push('/admin/login');
-  };
+// Logout function
+const handleLogout = async () => {
+  await supabase.auth.signOut();
+  router.push('/admin/login');
+};
 
-  const showAlert = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
-    setToast({ message, type, isOpen: true });
-  };
+const showAlert = (
+  message: string,
+  type: 'success' | 'error' | 'info' = 'info'
+) => {
+  setToast({ message, type, isOpen: true });
+};
 
   const handleManualCreateUser = async (formData: any) => {
     try { 
@@ -1221,6 +1259,132 @@ const AdminDashboard: React.FC = () => {
     setIsDayViewOpen(true);
   };
 
+  const handleOpenGeneralAssemblyModal = async () => {
+  try {
+    const availableUsers = await getAvailableGeneralAssemblyUsers();
+
+    setAvailableGeneralAssemblyUsers(availableUsers || []);
+    setIsGeneralAssemblyModalOpen(true);
+  } catch (error: any) {
+    showAlert(
+      error.message || "Failed to load available members.",
+      "error"
+    );
+  }
+};
+
+const handleAddGeneralAssemblyMember = async (userId: string) => {
+  setAddingGeneralAssemblyUserId(userId);
+
+  try {
+    await addGeneralAssemblyMember(userId);
+
+    const updatedMembers = await getGeneralAssemblyMembers();
+    const updatedAvailableUsers = await getAvailableGeneralAssemblyUsers();
+
+    setGeneralAssemblyMembers(updatedMembers || []);
+    setAvailableGeneralAssemblyUsers(updatedAvailableUsers || []);
+
+    showAlert("Member added to General Assembly successfully.", "success");
+  } catch (error: any) {
+    showAlert(
+      error.message || "Failed to add member.",
+      "error"
+    );
+  } finally {
+    setAddingGeneralAssemblyUserId(null);
+  }
+};
+
+const handleRemoveGeneralAssemblyMember = async (userId: string) => {
+  const confirmed = confirm(
+    "Are you sure you want to remove this member from General Assembly?"
+  );
+
+  if (!confirmed) return;
+
+  try {
+    await removeGeneralAssemblyMember(userId);
+
+    setGeneralAssemblyMembers((previous) =>
+      previous.filter((entry) => entry.user_id !== userId)
+    );
+
+    showAlert("Member removed from General Assembly.", "success");
+  } catch (error: any) {
+    showAlert(
+      error.message || "Failed to remove member.",
+      "error"
+    );
+  }
+};
+
+
+const handleOpenAgelgayochModal = async () => {
+  try {
+    const availableUsers = await getAvailableAgelgayochUsers();
+
+    setAvailableAgelgayochUsers(availableUsers || []);
+    setIsAgelgayochModalOpen(true);
+  } catch (error: any) {
+    showAlert(
+      error.message || "Failed to load available members.",
+      "error"
+    );
+  }
+};
+
+
+const handleAddAgelgayochMember = async (userId: string) => {
+  setAddingAgelgayochUserId(userId);
+
+  try {
+    await addAgelgayochMember(userId);
+
+    const [updatedMembers, updatedAvailableUsers] = await Promise.all([
+      getAgelgayochMembers(),
+      getAvailableAgelgayochUsers()
+    ]);
+
+    setAgelgayochMembers(updatedMembers || []);
+    setAvailableAgelgayochUsers(updatedAvailableUsers || []);
+
+    showAlert("Member added to Agelgayoch successfully.", "success");
+  } catch (error: any) {
+    showAlert(
+      error.message || "Failed to add member.",
+      "error"
+    );
+  } finally {
+    setAddingAgelgayochUserId(null);
+  }
+};
+
+
+const handleRemoveAgelgayochMember = async (userId: string) => {
+  const confirmed = confirm(
+    "Are you sure you want to remove this member from Agelgayoch?"
+  );
+
+  if (!confirmed) return;
+
+  try {
+    await removeAgelgayochMember(userId);
+
+    setAgelgayochMembers((previous) =>
+      previous.filter((entry) => entry.user_id !== userId)
+    );
+
+    showAlert("Member removed from Agelgayoch.", "success");
+  } catch (error: any) {
+    showAlert(
+      error.message || "Failed to remove member.",
+      "error"
+    );
+  }
+};
+
+
 const availableUsers = users.filter(u => u.role !== 'admin');
 const churchLeaders = subAdmins.filter(a => a.assigned_service?.includes('Church Leaders'));
 const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string) => s !== 'Church Leaders'));
@@ -1451,6 +1615,8 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
               { id: 'sub-admins', icon: <UserCheck />, label: 'Roles' },
               { id: 'leaders', icon: <Star />, label: 'Leaders' },
               { id: 'discipleship', icon: <Users />, label: 'Discipleship' },
+              { id: 'general-assembly', icon: <UserPlus />, label: 'General Assembly' },
+              { id: 'agelgayoch', icon: <Users />, label: 'Agelgayoch' },
               { id: 'requests', icon: <Inbox />, label: 'Requests', hasBadge: hasPendingRequests },
               { id: 'inventory', icon: <Package />, label: 'Inventory' },
             ].map((item) => (
@@ -1511,6 +1677,8 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
               { id: 'sub-admins', icon: <UserCheck size={18} />, label: 'Roles' },
               { id: 'leaders', icon: <Star size={18} />, label: 'Leaders' },
               { id: 'discipleship', icon: <Users size={18} />, label: 'Groups' },
+              { id: 'general-assembly', icon: <UserPlus size={18} />, label: 'Assembly' },
+              { id: 'agelgayoch', icon: <Users size={18} />, label: 'Agelgayoch' },
               { id: 'requests', icon: <Inbox size={18} />, label: 'Reqs', hasBadge: hasPendingRequests },
               { id: 'inventory', icon: <Package size={18} />, label: 'Inven' },
             ].map((item) => {
@@ -1576,12 +1744,42 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
             </div>
           </div>
           <div className="mt-6 flex justify-between items-center">
-            <h1 className="text-2xl md:text-3xl font-black text-white capitalize font-display tracking-tight">{activeTab === 'sub-admins' ? 'Roles & Leadership' : activeTab === 'discipleship' ? 'Discipleship Groups' : activeTab.replace('-', ' ')}</h1>
+         <h1 className="text-2xl md:text-3xl font-black text-white capitalize font-display tracking-tight">
+        {activeTab === 'sub-admins'
+          ? 'Roles & Leadership'
+          : activeTab === 'discipleship'
+          ? 'Discipleship Groups'
+          : activeTab === 'general-assembly'
+          ? 'General Assembly'
+           : activeTab === 'agelgayoch'
+            ? 'Agelgayoch'
+          : activeTab.replace('-', ' ')}
+      </h1>
             <div className="flex gap-3">
               {activeTab === 'users' && <button type="button" onClick={() => setIsCreateUserModalOpen(true)} className="bg-[#f97316] text-white px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-orange-500/15 hover:bg-orange-600 transition-all text-xs uppercase tracking-wider"><UserPlus size={18} /> Register Member</button>}
               {activeTab === 'sub-admins' && <button type="button" onClick={() => { setSelectedUser(null); setIsPromoteModalOpen(true); }} className="bg-[#f97316] text-white px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-orange-500/15 hover:bg-orange-600 transition-all text-xs uppercase tracking-wider"><Star size={18} /> Assign New Role</button>}
               {activeTab === 'inventory' && <button type="button" onClick={() => { setSelectedInventoryItem(null); setIsInventoryModalOpen(true); }} className="bg-[#f97316] text-white px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-orange-500/15 hover:bg-orange-600 transition-all text-xs uppercase tracking-wider"><Plus size={18} /> Add Item</button>}
               {activeTab === 'discipleship' && <button type="button" onClick={() => setGroupForm({ id: '', name: '', description: '' })} className="bg-[#f97316] text-white px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-orange-500/15 hover:bg-orange-600 transition-all text-xs uppercase tracking-wider"><Plus size={18} /> New Group</button>}
+              {activeTab === 'general-assembly' && (
+              <button
+                type="button"
+                onClick={handleOpenGeneralAssemblyModal}
+                className="bg-[#f97316] text-white px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-orange-500/15 hover:bg-orange-600 transition-all text-xs uppercase tracking-wider"
+              >
+                <UserPlus size={18} />
+                Add Member
+              </button>
+            )}
+            {activeTab === 'agelgayoch' && (
+              <button
+                type="button"
+                onClick={handleOpenAgelgayochModal}
+                className="bg-[#f97316] text-white px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-orange-500/15 hover:bg-orange-600 transition-all text-xs uppercase tracking-wider"
+              >
+                <UserPlus size={18} />
+                Add Member
+              </button>
+            )}
           {activeTab === 'leaders' && (
               <button 
                 type="button"
@@ -2051,6 +2249,483 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
               </div>
             </div>
           )}
+
+          {activeTab === 'general-assembly' && (
+  <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-500">
+
+    {/* SUMMARY */}
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="bg-zinc-950/45 border border-white/10 rounded-3xl p-6 shadow-xl">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs font-black text-slate-400 uppercase tracking-widest">
+              Total Members
+            </p>
+            <h2 className="text-4xl font-black text-white mt-3 font-display">
+              {generalAssemblyMembers.length}
+            </h2>
+          </div>
+
+          <div className="w-14 h-14 rounded-2xl bg-[#f97316]/10 text-[#f97316] flex items-center justify-center">
+            <Users size={28} />
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-zinc-950/45 border border-white/10 rounded-3xl p-6 shadow-xl">
+        <p className="text-xs font-black text-slate-400 uppercase tracking-widest">
+          Management
+        </p>
+        <p className="text-sm text-slate-300 mt-3">
+          Only administrators can add or remove General Assembly members.
+        </p>
+      </div>
+    </div>
+
+    {/* MEMBERS TABLE */}
+    <div className="bg-zinc-950/45 backdrop-blur-3xl rounded-[2rem] border border-white/10 overflow-hidden shadow-2xl">
+
+      <div className="p-6 border-b border-white/10">
+        <h2 className="text-lg font-black text-white uppercase tracking-tight">
+          General Assembly Members
+        </h2>
+        <p className="text-xs text-slate-400 mt-1">
+          Manage the registered members belonging to the General Assembly.
+        </p>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[600px]">
+          <thead className="bg-white/5 border-b border-white/10">
+            <tr className="text-left text-xs font-black uppercase tracking-widest text-slate-400">
+              <th className="px-6 py-5">Member</th>
+              <th className="px-6 py-5">Email</th>
+              <th className="px-6 py-5">Phone</th>
+              <th className="px-6 py-5">Added</th>
+              <th className="px-6 py-5 text-right">Action</th>
+            </tr>
+          </thead>
+
+          <tbody className="divide-y divide-white/5">
+            {generalAssemblyMembers
+              .filter((entry) => {
+                const member = entry.user;
+
+                const search = searchQuery.toLowerCase();
+
+                return (
+                  (member?.full_name || "").toLowerCase().includes(search) ||
+                  (member?.email || "").toLowerCase().includes(search) ||
+                  (member?.username || "").toLowerCase().includes(search)
+                );
+              })
+              .map((entry) => {
+                const member = entry.user;
+
+                return (
+                  <tr
+                    key={entry.id}
+                    className="hover:bg-white/5 transition-colors"
+                  >
+                    <td className="px-6 py-5">
+                      <p className="font-bold text-white">
+                        {member?.full_name || member?.username || "Unnamed Member"}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {member?.username || ""}
+                      </p>
+                    </td>
+
+                    <td className="px-6 py-5 text-sm text-slate-400">
+                      {member?.email || "—"}
+                    </td>
+
+                    <td className="px-6 py-5 text-sm text-slate-400">
+                      {member?.phone || "—"}
+                    </td>
+
+                    <td className="px-6 py-5 text-xs text-slate-400">
+                      {entry.created_at
+                        ? new Date(entry.created_at).toLocaleDateString()
+                        : "—"}
+                    </td>
+
+                    <td className="px-6 py-5 text-right">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleRemoveGeneralAssemblyMember(entry.user_id)
+                        }
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-600 hover:text-white transition-all text-xs font-bold"
+                      >
+                        <UserMinus size={15} />
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+
+            {generalAssemblyMembers.length === 0 && (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="text-center py-16 text-slate-500 italic"
+                >
+                  No General Assembly members have been added yet.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    {/* ADD MEMBER MODAL */}
+    {isGeneralAssemblyModalOpen && (
+      <ModalOverlay
+        onClose={() => setIsGeneralAssemblyModalOpen(false)}
+        maxWidth="max-w-xl"
+      >
+        <div className="p-6 md:p-8 flex flex-col min-h-0">
+
+          <div className="flex justify-between items-center mb-6">
+            <div>
+              <h2 className="text-xl md:text-2xl font-black text-white font-display">
+                Add General Assembly Member
+              </h2>
+              <p className="text-sm text-slate-400 mt-1">
+                Select an existing registered member.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsGeneralAssemblyModalOpen(false)}
+              className="p-2 hover:bg-white/10 rounded-full text-white"
+            >
+              <X size={22} />
+            </button>
+          </div>
+
+          <div className="overflow-y-auto space-y-3 max-h-[60vh] pr-1">
+
+            {availableGeneralAssemblyUsers.map((member) => (
+              <div
+                key={member.id}
+                className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-white/5 border border-white/10"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-white truncate">
+                    {member.full_name || member.username || "Unnamed Member"}
+                  </p>
+                  <p className="text-xs text-slate-400 truncate mt-1">
+                    {member.email}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={addingGeneralAssemblyUserId === member.id}
+                  onClick={() => handleAddGeneralAssemblyMember(member.id)}
+                  className="shrink-0 px-4 py-2 rounded-xl bg-[#f97316] text-white hover:bg-orange-600 disabled:opacity-50 transition-all text-xs font-bold flex items-center gap-2"
+                >
+                  {addingGeneralAssemblyUserId === member.id ? (
+                    "Adding..."
+                  ) : (
+                    <>
+                      <Plus size={15} />
+                      Add
+                    </>
+                  )}
+                </button>
+              </div>
+            ))}
+
+            {availableGeneralAssemblyUsers.length === 0 && (
+              <div className="text-center py-12 text-slate-500 text-sm">
+                All eligible registered members are already in the General Assembly.
+              </div>
+            )}
+
+          </div>
+
+          <div className="pt-5 mt-5 border-t border-white/10">
+            <button
+              type="button"
+              onClick={() => setIsGeneralAssemblyModalOpen(false)}
+              className="w-full py-3 rounded-xl bg-white/5 text-slate-300 hover:bg-white/10 font-bold text-xs uppercase tracking-wider"
+            >
+              Close
+            </button>
+          </div>
+
+        </div>
+      </ModalOverlay>
+    )}
+
+  </div>
+)}
+
+{activeTab === 'agelgayoch' && (
+  <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-500">
+
+    {/* SUMMARY */}
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="bg-zinc-950/45 border border-white/10 rounded-3xl p-6 shadow-xl">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs font-black text-slate-400 uppercase tracking-widest">
+              Total Members
+            </p>
+            <h2 className="text-4xl font-black text-white mt-3 font-display">
+              {agelgayochMembers.length}
+            </h2>
+          </div>
+
+          <div className="w-14 h-14 rounded-2xl bg-[#f97316]/10 text-[#f97316] flex items-center justify-center">
+            <Users size={28} />
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-zinc-950/45 border border-white/10 rounded-3xl p-6 shadow-xl">
+        <p className="text-xs font-black text-slate-400 uppercase tracking-widest">
+          Membership
+        </p>
+        <div className="flex flex-wrap gap-3 mt-4">
+          <span className="px-3 py-2 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-bold">
+            Automatic: {agelgayochMembers.filter(
+              (entry) => entry.membership_source === 'role'
+            ).length}
+          </span>
+          <span className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-bold">
+            Manual: {agelgayochMembers.filter(
+              (entry) => entry.membership_source === 'manual'
+            ).length}
+          </span>
+        </div>
+      </div>
+    </div>
+
+    {/* MEMBERS TABLE */}
+    <div className="bg-zinc-950/45 backdrop-blur-3xl rounded-[2rem] border border-white/10 overflow-hidden shadow-2xl">
+
+      <div className="p-6 border-b border-white/10">
+        <h2 className="text-lg font-black text-white uppercase tracking-tight">
+          Agelgayoch Members
+        </h2>
+        <p className="text-xs text-slate-400 mt-1">
+          Members assigned a role or manually included by an administrator.
+        </p>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[850px]">
+          <thead className="bg-white/5 border-b border-white/10">
+            <tr className="text-left text-xs font-black uppercase tracking-widest text-slate-400">
+              <th className="px-6 py-5">Member</th>
+              <th className="px-6 py-5">Email</th>
+              <th className="px-6 py-5">Phone</th>
+              <th className="px-6 py-5">Assigned Roles</th>
+              <th className="px-6 py-5">Membership</th>
+              <th className="px-6 py-5">Added</th>
+              <th className="px-6 py-5 text-right">Action</th>
+            </tr>
+          </thead>
+
+          <tbody className="divide-y divide-white/5">
+            {agelgayochMembers
+              .filter((entry) => {
+                const member = entry.user;
+                const search = searchQuery.toLowerCase();
+
+                return (
+                  (member?.full_name || "").toLowerCase().includes(search) ||
+                  (member?.email || "").toLowerCase().includes(search) ||
+                  (member?.username || "").toLowerCase().includes(search) ||
+                  (member?.assigned_service || []).some(
+                    (service: string) => service.toLowerCase().includes(search)
+                  )
+                );
+              })
+              .map((entry) => {
+                const member = entry.user;
+
+                return (
+                  <tr
+                    key={entry.id}
+                    className="hover:bg-white/5 transition-colors"
+                  >
+                    <td className="px-6 py-5">
+                      <p className="font-bold text-white">
+                        {member?.full_name || member?.username || "Unnamed Member"}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {member?.username || ""}
+                      </p>
+                    </td>
+
+                    <td className="px-6 py-5 text-sm text-slate-400">
+                      {member?.email || "—"}
+                    </td>
+
+                    <td className="px-6 py-5 text-sm text-slate-400">
+                      {member?.phone || "—"}
+                    </td>
+
+                    <td className="px-6 py-5">
+                      {member?.assigned_service?.length ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {member.assigned_service.map((service: string) => (
+                            <span
+                              key={service}
+                              className="px-2 py-1 rounded-lg bg-[#f97316]/10 border border-[#f97316]/20 text-[#f97316] text-[10px] font-bold"
+                            >
+                              {service}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-500">
+                          No assigned roles
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="px-6 py-5">
+                      {entry.membership_source === 'role' ? (
+                        <span className="inline-flex px-3 py-1.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-[10px] font-black uppercase tracking-wider">
+                          Automatic
+                        </span>
+                      ) : (
+                        <span className="inline-flex px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-black uppercase tracking-wider">
+                          Manual
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="px-6 py-5 text-xs text-slate-400">
+                      {entry.created_at
+                        ? new Date(entry.created_at).toLocaleDateString()
+                        : "—"}
+                    </td>
+
+                    <td className="px-6 py-5 text-right">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleRemoveAgelgayochMember(entry.user_id)
+                        }
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-600 hover:text-white transition-all text-xs font-bold"
+                      >
+                        <UserMinus size={15} />
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+
+            {agelgayochMembers.length === 0 && (
+              <tr>
+                <td
+                  colSpan={7}
+                  className="text-center py-16 text-slate-500 italic"
+                >
+                  No Agelgayoch members have been added yet.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    {/* ADD MEMBER MODAL */}
+    {isAgelgayochModalOpen && (
+      <ModalOverlay
+        onClose={() => setIsAgelgayochModalOpen(false)}
+        maxWidth="max-w-xl"
+      >
+        <div className="p-6 md:p-8 flex flex-col min-h-0">
+
+          <div className="flex justify-between items-center mb-6">
+            <div>
+              <h2 className="text-xl md:text-2xl font-black text-white font-display">
+                Add Agelgayoch Member
+              </h2>
+              <p className="text-sm text-slate-400 mt-1">
+                Add an existing registered member without assigning a role.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsAgelgayochModalOpen(false)}
+              className="p-2 hover:bg-white/10 rounded-full text-white"
+            >
+              <X size={22} />
+            </button>
+          </div>
+
+          <div className="overflow-y-auto space-y-3 max-h-[60vh] pr-1">
+            {availableAgelgayochUsers.map((member) => (
+              <div
+                key={member.id}
+                className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-white/5 border border-white/10"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-white truncate">
+                    {member.full_name || member.username || "Unnamed Member"}
+                  </p>
+                  <p className="text-xs text-slate-400 truncate mt-1">
+                    {member.email}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={addingAgelgayochUserId === member.id}
+                  onClick={() => handleAddAgelgayochMember(member.id)}
+                  className="shrink-0 px-4 py-2 rounded-xl bg-[#f97316] text-white hover:bg-orange-600 disabled:opacity-50 transition-all text-xs font-bold flex items-center gap-2"
+                >
+                  {addingAgelgayochUserId === member.id ? (
+                    "Adding..."
+                  ) : (
+                    <>
+                      <Plus size={15} />
+                      Add
+                    </>
+                  )}
+                </button>
+              </div>
+            ))}
+
+            {availableAgelgayochUsers.length === 0 && (
+              <div className="text-center py-12 text-slate-500 text-sm">
+                All eligible registered members are already in Agelgayoch.
+              </div>
+            )}
+          </div>
+
+          <div className="pt-5 mt-5 border-t border-white/10">
+            <button
+              type="button"
+              onClick={() => setIsAgelgayochModalOpen(false)}
+              className="w-full py-3 rounded-xl bg-white/5 text-slate-300 hover:bg-white/10 font-bold text-xs uppercase tracking-wider"
+            >
+              Close
+            </button>
+          </div>
+
+        </div>
+      </ModalOverlay>
+    )}
+
+  </div>
+)}
+
 
           {activeTab === 'leaders' && (
           <div className="space-y-4">

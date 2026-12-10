@@ -761,3 +761,283 @@ export async function removeUserFromDiscipleshipGroup(
 
   return { success: true };
 }
+
+
+// --------------------------------------------------
+// GENERAL ASSEMBLY
+// --------------------------------------------------
+
+export async function getGeneralAssemblyMembers() {
+  await verifyAdminAccess();
+
+  const { data: entries, error: entriesError } = await supabaseAdmin
+    .from("general_assembly")
+    .select("id, user_id, created_at")
+    .order("created_at", { ascending: false });
+
+  if (entriesError) {
+    console.error("General Assembly fetch error:", entriesError);
+    throw new Error(entriesError.message);
+  }
+
+  if (!entries || entries.length === 0) {
+    return [];
+  }
+
+  const userIds = entries.map((entry) => entry.user_id);
+
+  const { data: users, error: usersError } = await supabaseAdmin
+    .from("users")
+    .select("id, full_name, username, email, phone, role")
+    .in("id", userIds);
+
+  if (usersError) {
+    console.error("General Assembly users fetch error:", usersError);
+    throw new Error(usersError.message);
+  }
+
+  const usersById = new Map(
+    (users || []).map((user) => [user.id, user])
+  );
+
+  return entries
+    .map((entry) => ({
+      ...entry,
+      user: usersById.get(entry.user_id) || null,
+    }))
+    .filter((entry) => entry.user !== null);
+}
+
+export async function getAvailableGeneralAssemblyUsers() {
+  await verifyAdminAccess();
+
+  const { data: existingEntries, error: entriesError } =
+    await supabaseAdmin
+      .from("general_assembly")
+      .select("user_id");
+
+  if (entriesError) {
+    console.error("General Assembly lookup error:", entriesError);
+    throw new Error(entriesError.message);
+  }
+
+  const existingUserIds = new Set(
+    (existingEntries || []).map((entry) => entry.user_id)
+  );
+
+  const { data: users, error: usersError } = await supabaseAdmin
+    .from("users")
+    .select("id, full_name, username, email, phone, role")
+    .neq("role", "admin")
+    .order("full_name", { ascending: true });
+
+  if (usersError) {
+    console.error("Available users fetch error:", usersError);
+    throw new Error(usersError.message);
+  }
+
+  return (users || []).filter(
+    (user) => !existingUserIds.has(user.id)
+  );
+}
+
+export async function addGeneralAssemblyMember(userId: string) {
+  await verifyAdminAccess();
+
+  if (!userId || typeof userId !== "string") {
+    throw new Error("A valid member must be selected.");
+  }
+
+  // Confirm that the selected account exists and is not an admin.
+  const { data: user, error: userError } = await supabaseAdmin
+    .from("users")
+    .select("id, role")
+    .eq("id", userId)
+    .single();
+
+  if (userError || !user) {
+    throw new Error("The selected user could not be found.");
+  }
+
+  if (user.role === "admin") {
+    throw new Error("An administrator cannot be added as a member.");
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from("general_assembly")
+    .insert({ user_id: userId })
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("This member is already in the General Assembly.");
+    }
+
+    console.error("General Assembly add error:", error);
+    throw new Error(error.message);
+  }
+
+  return data;
+}
+
+export async function removeGeneralAssemblyMember(userId: string) {
+  await verifyAdminAccess();
+
+  if (!userId || typeof userId !== "string") {
+    throw new Error("A valid member must be selected.");
+  }
+
+  const { error } = await supabaseAdmin
+    .from("general_assembly")
+    .delete()
+    .eq("user_id", userId);
+
+  if (error) {
+    console.error("General Assembly removal error:", error);
+    throw new Error(error.message);
+  }
+
+  return { success: true };
+}
+
+
+
+// --------------------------------------------------
+// AGELGAYOCH
+// --------------------------------------------------
+
+export async function getAgelgayochMembers() {
+  await verifyAdminAccess();
+
+  const { data: entries, error: entriesError } = await supabaseAdmin
+    .from("agelgayoch")
+    .select("id, user_id, membership_source, created_at")
+    .order("created_at", { ascending: false });
+
+  if (entriesError) {
+    console.error("Agelgayoch fetch error:", entriesError);
+    throw new Error(entriesError.message);
+  }
+
+  if (!entries || entries.length === 0) return [];
+
+  const userIds = entries.map((entry) => entry.user_id);
+
+  const { data: users, error: usersError } = await supabaseAdmin
+    .from("users")
+    .select("id, full_name, username, email, phone, role, assigned_service")
+    .in("id", userIds);
+
+  if (usersError) {
+    console.error("Agelgayoch users fetch error:", usersError);
+    throw new Error(usersError.message);
+  }
+
+  const usersById = new Map(
+    (users || []).map((user) => [user.id, user])
+  );
+
+  return entries
+    .map((entry) => ({
+      ...entry,
+      user: usersById.get(entry.user_id) || null,
+    }))
+    .filter((entry) => entry.user !== null);
+}
+
+
+export async function getAvailableAgelgayochUsers() {
+  await verifyAdminAccess();
+
+  const { data: existingEntries, error: entriesError } =
+    await supabaseAdmin
+      .from("agelgayoch")
+      .select("user_id");
+
+  if (entriesError) {
+    throw new Error(entriesError.message);
+  }
+
+  const existingUserIds = new Set(
+    (existingEntries || []).map((entry) => entry.user_id)
+  );
+
+  const { data: users, error: usersError } = await supabaseAdmin
+    .from("users")
+    .select("id, full_name, username, email, phone, role, assigned_service")
+    .neq("role", "admin")
+    .order("full_name", { ascending: true });
+
+  if (usersError) {
+    throw new Error(usersError.message);
+  }
+
+  return (users || []).filter(
+    (user) => !existingUserIds.has(user.id)
+  );
+}
+
+
+export async function addAgelgayochMember(userId: string) {
+  await verifyAdminAccess();
+
+  if (!userId || typeof userId !== "string") {
+    throw new Error("A valid member must be selected.");
+  }
+
+  const { data: user, error: userError } = await supabaseAdmin
+    .from("users")
+    .select("id, role")
+    .eq("id", userId)
+    .single();
+
+  if (userError || !user) {
+    throw new Error("The selected user could not be found.");
+  }
+
+  if (user.role === "admin") {
+    throw new Error("An administrator cannot be added as a member.");
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from("agelgayoch")
+    .insert({
+      user_id: userId,
+      membership_source: "manual",
+    })
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("This member is already in Agelgayoch.");
+    }
+
+    console.error("Agelgayoch add error:", error);
+    throw new Error(error.message);
+  }
+
+  return data;
+}
+
+
+export async function removeAgelgayochMember(userId: string) {
+  await verifyAdminAccess();
+
+  if (!userId || typeof userId !== "string") {
+    throw new Error("A valid member must be selected.");
+  }
+
+  const { error } = await supabaseAdmin
+    .from("agelgayoch")
+    .delete()
+    .eq("user_id", userId);
+
+  if (error) {
+    console.error("Agelgayoch removal error:", error);
+    throw new Error(error.message);
+  }
+
+  return { success: true };
+}
