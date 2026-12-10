@@ -90,6 +90,13 @@ export async function createTelegramLink(userId: string) {
     .is("used_at", null);
 
   if (invalidateError) {
+    console.error("[Telegram] Failed to invalidate previous tokens:", {
+      message: invalidateError.message,
+      code: invalidateError.code,
+      details: invalidateError.details,
+      hint: invalidateError.hint,
+    });
+
     throw new Error("Could not refresh the Telegram linking token.");
   }
 
@@ -104,6 +111,13 @@ export async function createTelegramLink(userId: string) {
     });
 
   if (error) {
+    console.error("[Telegram] Failed to insert new token:", {
+      message: error.message,
+      code: error.code,
+      details: error.details,
+      hint: error.hint,
+    });
+
     throw new Error("Could not create the Telegram linking token.");
   }
 
