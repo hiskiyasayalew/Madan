@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { 
   Users, Search, Plus, X, Eye, ShieldCheck, 
   Clock, Calendar as CalendarIcon, ChevronRight, 
-  UserCheck, UserMinus, ShieldAlert, Trash2,
+  UserCheck, UserMinus, ShieldAlert, Trash2,Send,
   Inbox, Check, Ban, Edit2, Save, UserPlus, Key, Star, Package, Upload, ChevronLeft,
   LogOut
 } from 'lucide-react';
@@ -45,6 +45,7 @@ import {
   getAvailableAgelgayochUsers,
   addAgelgayochMember,
   removeAgelgayochMember,
+  sendTelegramNotification,
 } from "@/lib/adminActions";
 
 import { 
@@ -64,7 +65,8 @@ type TabType =
   | 'leaders'
   | 'discipleship'
   | 'general-assembly'
-  | 'agelgayoch';
+  | 'agelgayoch'
+  | 'notifications';
 
 const SERVICE_COLORS: any = {
   'Prayer': { bg: 'bg-emerald-500/10', text: 'text-emerald-400', border: 'border-emerald-500/20', hex: '#10b981' },
@@ -761,10 +763,91 @@ const [addingAgelgayochUserId, setAddingAgelgayochUserId] = useState<string | nu
   'staff'
 ];
 
+// --- TELEGRAM NOTIFICATION STATES ---
+
+const [notificationTitle, setNotificationTitle] = useState("");
+const [notificationMessage, setNotificationMessage] = useState("");
+
+const [notificationAudience, setNotificationAudience] =
+  useState<
+    | "self"
+    | "all"
+    | "general-assembly"
+    | "agelgayoch"
+    | "discipleship"
+    | "individual"
+  >("self");
+
+const [notificationTargetId, setNotificationTargetId] = useState("");
+
+const [isSendingNotification, setIsSendingNotification] = useState(false);
+
+const [notificationResult, setNotificationResult] =
+  useState<any>(null);
+
+
+
   // Custom Calendar state
   const [currentCalendarDate, setCurrentCalendarDate] = useState<Date>(new Date());
   const [isEthiopianCalendar, setIsEthiopianCalendar] = useState(false);
   const [calendarKey, setCalendarKey] = useState(0);
+
+
+
+const handleSendTelegramNotification = async () => {
+  if (!notificationTitle.trim() || !notificationMessage.trim()) {
+    alert("Please enter both a notification title and message.");
+    return;
+  }
+
+  if (
+    (notificationAudience === "individual" ||
+      notificationAudience === "discipleship") &&
+    !notificationTargetId
+  ) {
+    alert("Please select a recipient.");
+    return;
+  }
+
+  const confirmation =
+    notificationAudience === "self"
+      ? "Send a test notification to your connected Telegram account?"
+      : "Are you sure you want to send this notification to the selected audience?";
+
+  if (!window.confirm(confirmation)) return;
+
+  setIsSendingNotification(true);
+  setNotificationResult(null);
+
+  try {
+    const result = await sendTelegramNotification({
+      title: notificationTitle,
+      message: notificationMessage,
+      audience: notificationAudience,
+      targetId: notificationTargetId || undefined,
+    });
+
+    setNotificationResult(result);
+
+    if (result.sent > 0) {
+      alert(`Successfully delivered ${result.sent} Telegram notification(s).`);
+    } else if (result.total === 0) {
+      alert(result.message || "No eligible recipients were found.");
+    } else {
+      alert("No notifications were successfully delivered. Check the delivery report.");
+    }
+  } catch (error) {
+    console.error("Telegram notification error:", error);
+
+    alert(
+      error instanceof Error
+        ? error.message
+        : "Failed to send Telegram notification."
+    );
+  } finally {
+    setIsSendingNotification(false);
+  }
+};
 
   // Language state (default to English)
   const [language, setLanguage] = useState<'en' | 'am'>('en');
@@ -1698,6 +1781,7 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
               { id: 'general-assembly', icon: <UserPlus />, label: 'General Assembly' },
               { id: 'agelgayoch', icon: <Users />, label: 'Agelgayoch' },
               { id: 'requests', icon: <Inbox />, label: 'Requests', hasBadge: hasPendingRequests },
+              { id: 'notifications', icon: <Send />, label: 'Notifications' },
               { id: 'inventory', icon: <Package />, label: 'Inventory' },
             ].map((item) => (
               <button
@@ -1760,6 +1844,11 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
               { id: 'general-assembly', icon: <UserPlus size={18} />, label: 'Assembly' },
               { id: 'agelgayoch', icon: <Users size={18} />, label: 'Agelgayoch' },
               { id: 'requests', icon: <Inbox size={18} />, label: 'Reqs', hasBadge: hasPendingRequests },
+              {
+              id: 'notifications',
+              icon: <Send size={18} />,
+              label: 'Telegram',
+            },
               { id: 'inventory', icon: <Package size={18} />, label: 'Inven' },
             ].map((item) => {
               const isActive = activeTab === item.id;
@@ -1833,6 +1922,8 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
           ? 'General Assembly'
            : activeTab === 'agelgayoch'
             ? 'Agelgayoch'
+            : activeTab === 'notifications'
+             ? 'Telegram Notifications'
           : activeTab.replace('-', ' ')}
       </h1>
             <div className="flex gap-3">
@@ -1878,6 +1969,239 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
         </header>
             
         <section className="flex-1">
+
+
+{activeTab === "notifications" && (
+  <div className="max-w-5xl space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-500">
+
+    {/* INTRODUCTION */}
+    <div className="bg-zinc-950/50 border border-white/10 rounded-3xl p-6 md:p-8">
+      <div className="flex items-center gap-4 mb-3">
+        <div className="p-3 rounded-2xl bg-sky-500/10 text-sky-400">
+          <Send size={28} />
+        </div>
+        <div>
+          <h2 className="text-xl font-black text-white">
+            Telegram Notification Center
+          </h2>
+          <p className="text-sm text-slate-400">
+            Send official church notifications directly to Telegram.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6">
+        <div className="p-4 rounded-2xl bg-white/5 border border-white/10">
+          <p className="text-xs text-slate-400">Registered Members</p>
+          <p className="text-2xl font-black text-white">{users.length}</p>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-white/5 border border-white/10">
+          <p className="text-xs text-slate-400">General Assembly</p>
+          <p className="text-2xl font-black text-white">
+            {generalAssemblyMembers.length}
+          </p>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-white/5 border border-white/10">
+          <p className="text-xs text-slate-400">Agelgayoch</p>
+          <p className="text-2xl font-black text-white">
+            {agelgayochMembers.length}
+          </p>
+        </div>
+      </div>
+    </div>
+
+    {/* COMPOSER */}
+    <div className="bg-zinc-950/50 border border-white/10 rounded-3xl p-6 md:p-8">
+
+      <div className="flex items-center justify-between mb-6">
+        <h3 className="text-lg font-black text-white">
+          Compose Notification
+        </h3>
+        <span className="text-xs text-sky-400 font-bold">
+          TELEGRAM BOT
+        </span>
+      </div>
+
+      <div className="space-y-5">
+
+        <div>
+          <label className="block text-xs font-bold text-slate-400 mb-2 uppercase tracking-wider">
+            Notification Title
+          </label>
+          <input
+            type="text"
+            maxLength={150}
+            value={notificationTitle}
+            onChange={(e) => setNotificationTitle(e.target.value)}
+            placeholder="e.g. Sunday Worship Service"
+            className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white outline-none focus:border-sky-500 transition-all"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-slate-400 mb-2 uppercase tracking-wider">
+            Notification Message
+          </label>
+          <textarea
+            rows={6}
+            maxLength={3500}
+            value={notificationMessage}
+            onChange={(e) => setNotificationMessage(e.target.value)}
+            placeholder="Write your church announcement here..."
+            className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white outline-none focus:border-sky-500 transition-all resize-y"
+          />
+          <p className="text-right text-xs text-slate-500 mt-1">
+            {notificationMessage.length}/3500
+          </p>
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-slate-400 mb-2 uppercase tracking-wider">
+            Notification Audience
+          </label>
+
+          <select
+            value={notificationAudience}
+            onChange={(e) => {
+              setNotificationAudience(e.target.value as any);
+              setNotificationTargetId("");
+              setNotificationResult(null);
+            }}
+            className="w-full bg-zinc-900 border border-white/10 rounded-xl px-4 py-3 text-white outline-none focus:border-sky-500"
+          >
+            <option value="self">Test — My Telegram Account</option>
+            <option value="individual">Individual Member</option>
+            <option value="discipleship">Discipleship Group</option>
+            <option value="general-assembly">General Assembly</option>
+            <option value="agelgayoch">Agelgayoch</option>
+            <option value="all">All Active Church Members</option>
+          </select>
+        </div>
+
+        {notificationAudience === "individual" && (
+          <div>
+            <label className="block text-xs font-bold text-slate-400 mb-2">
+              SELECT MEMBER
+            </label>
+
+            <select
+              value={notificationTargetId}
+              onChange={(e) => setNotificationTargetId(e.target.value)}
+              className="w-full bg-zinc-900 border border-white/10 rounded-xl px-4 py-3 text-white"
+            >
+              <option value="">Choose a member</option>
+              {users
+                .filter((u) => u.role !== "admin")
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.full_name} ({u.username || u.email})
+                  </option>
+                ))}
+            </select>
+          </div>
+        )}
+
+        {notificationAudience === "discipleship" && (
+          <div>
+            <label className="block text-xs font-bold text-slate-400 mb-2">
+              SELECT DISCIPLESHIP GROUP
+            </label>
+
+            <select
+              value={notificationTargetId}
+              onChange={(e) => setNotificationTargetId(e.target.value)}
+              className="w-full bg-zinc-900 border border-white/10 rounded-xl px-4 py-3 text-white"
+            >
+              <option value="">Choose a group</option>
+              {discipleshipGroups.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {group.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <div className="p-4 rounded-xl bg-sky-500/5 border border-sky-500/20">
+          <p className="text-sm text-sky-300 font-bold mb-1">
+            <ShieldCheck size={16} className="inline mr-2" />
+            Delivery information
+          </p>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Only members with connected Telegram accounts will receive
+            messages. Unconnected members are skipped and failed
+            deliveries are reported separately.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleSendTelegramNotification}
+          disabled={
+            isSendingNotification ||
+            !notificationTitle.trim() ||
+            !notificationMessage.trim()
+          }
+          className="w-full py-4 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-black uppercase tracking-wider text-xs flex items-center justify-center gap-3 transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-lg shadow-sky-600/20"
+        >
+          {isSendingNotification ? (
+            <>
+              <Clock size={18} className="animate-spin" />
+              Sending Notification...
+            </>
+          ) : (
+            <>
+              <Send size={18} />
+              {notificationAudience === "self"
+                ? "Send Test Notification"
+                : "Send Church Notification"}
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+
+    {/* DELIVERY RESULTS */}
+    {notificationResult && (
+      <div className="bg-zinc-950/50 border border-white/10 rounded-3xl p-6">
+        <h3 className="font-black text-white mb-5">
+          Delivery Report
+        </h3>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {[
+            { label: "Total", value: notificationResult.total },
+            { label: "Delivered", value: notificationResult.sent },
+            { label: "Failed", value: notificationResult.failed },
+            { label: "Skipped", value: notificationResult.skipped },
+          ].map((item) => (
+            <div
+              key={item.label}
+              className="bg-white/5 rounded-2xl p-4 border border-white/10"
+            >
+              <p className="text-xs text-slate-400">{item.label}</p>
+              <p className="text-2xl font-black text-white mt-1">
+                {item.value}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        {!notificationResult.historySaved && (
+          <p className="text-amber-400 text-xs mt-4">
+            Messages were processed, but notification history could
+            not be saved. Check the server logs.
+          </p>
+        )}
+      </div>
+    )}
+
+  </div>
+)}
+
+
           {activeTab === 'events' && (
             <div className="animate-in fade-in slide-in-from-bottom-2 duration-500 space-y-6" key={calendarKey}>
               

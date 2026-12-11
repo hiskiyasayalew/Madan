@@ -1041,3 +1041,292 @@ export async function removeAgelgayochMember(userId: string) {
 
   return { success: true };
 }
+
+
+// --------------------------------------------------
+// TELEGRAM NOTIFICATIONS
+// --------------------------------------------------
+
+type TelegramNotificationAudience =
+  | "self"
+  | "all"
+  | "general-assembly"
+  | "agelgayoch"
+  | "discipleship"
+  | "individual";
+
+interface TelegramNotificationInput {
+  title: string;
+  message: string;
+  audience: TelegramNotificationAudience;
+  targetId?: string;
+}
+
+export async function sendTelegramNotification(
+  input: TelegramNotificationInput
+) {
+  // Always verify admin access on the server.
+  const admin = await verifyAdminAccess();
+
+  const title = input.title?.trim();
+  const message = input.message?.trim();
+  const audience = input.audience;
+
+  if (!title || !message) {
+    throw new Error("Notification title and message are required.");
+  }
+
+  if (title.length > 200) {
+    throw new Error("The notification title is too long.");
+  }
+
+  if (message.length > 3500) {
+    throw new Error("The notification message is too long.");
+  }
+
+  const validAudiences: TelegramNotificationAudience[] = [
+    "self",
+    "all",
+    "general-assembly",
+    "agelgayoch",
+    "discipleship",
+    "individual",
+  ];
+
+  if (!validAudiences.includes(audience)) {
+    throw new Error("Invalid notification audience.");
+  }
+
+  const botToken = process.env.TELEGRAM_BOT_TOKEN;
+
+  if (!botToken) {
+    throw new Error("TELEGRAM_BOT_TOKEN is not configured on the server.");
+  }
+
+  let recipientIds: string[] = [];
+
+  // TEST: Send only to the currently signed-in administrator.
+  if (audience === "self") {
+    recipientIds = [admin.id];
+  }
+
+  // INDIVIDUAL MEMBER
+  else if (audience === "individual") {
+    if (!input.targetId) {
+      throw new Error("Please select a member.");
+    }
+
+    const { data: selectedUser, error } = await supabaseAdmin
+      .from("users")
+      .select("id, role, status")
+      .eq("id", input.targetId)
+      .single();
+
+    if (error || !selectedUser) {
+      throw new Error("The selected member could not be found.");
+    }
+
+    if (selectedUser.role === "admin" || selectedUser.status !== "active") {
+      throw new Error("The selected account is not an active member.");
+    }
+
+    recipientIds = [selectedUser.id];
+  }
+
+  // ALL ACTIVE MEMBERS
+  else if (audience === "all") {
+    const { data, error } = await supabaseAdmin
+      .from("users")
+      .select("id")
+      .eq("status", "active")
+      .neq("role", "admin");
+
+    if (error) throw new Error(error.message);
+
+    recipientIds = (data || []).map((user) => user.id);
+  }
+
+  // DISCIPLESHIP GROUP
+  else if (audience === "discipleship") {
+    if (!input.targetId) {
+      throw new Error("Please select a discipleship group.");
+    }
+
+    const { data: group, error: groupError } = await supabaseAdmin
+      .from("discipleship_groups")
+      .select("id")
+      .eq("id", input.targetId)
+      .maybeSingle();
+
+    if (groupError || !group) {
+      throw new Error("The selected discipleship group was not found.");
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from("users")
+      .select("id")
+      .eq("discipleship_group_id", input.targetId)
+      .eq("status", "active")
+      .neq("role", "admin");
+
+    if (error) throw new Error(error.message);
+
+    recipientIds = (data || []).map((user) => user.id);
+  }
+
+  // GENERAL ASSEMBLY
+  else if (audience === "general-assembly") {
+    const { data: entries, error } = await supabaseAdmin
+      .from("general_assembly")
+      .select("user_id");
+
+    if (error) throw new Error(error.message);
+
+    recipientIds = (entries || []).map((entry) => entry.user_id);
+  }
+
+  // AGELGAYOCH
+  else if (audience === "agelgayoch") {
+    const { data: entries, error } = await supabaseAdmin
+      .from("agelgayoch")
+      .select("user_id");
+
+    if (error) throw new Error(error.message);
+
+    recipientIds = (entries || []).map((entry) => entry.user_id);
+  }
+
+  // Remove duplicates and ensure all broadcast recipients are active,
+  // non-admin accounts.
+  recipientIds = [...new Set(recipientIds)];
+
+  if (audience !== "self" && audience !== "individual") {
+    if (recipientIds.length > 0) {
+      const { data: activeUsers, error } = await supabaseAdmin
+        .from("users")
+        .select("id")
+        .in("id", recipientIds)
+        .eq("status", "active")
+        .neq("role", "admin");
+
+      if (error) throw new Error(error.message);
+
+      recipientIds = (activeUsers || []).map((user) => user.id);
+    }
+  }
+
+  if (recipientIds.length === 0) {
+    return {
+      success: true,
+      total: 0,
+      sent: 0,
+      failed: 0,
+      skipped: 0,
+      historySaved: false,
+      details: [],
+      message: "There are no eligible recipients in this audience.",
+    };
+  }
+
+  // Find connected Telegram accounts.
+  const { data: connections, error: connectionError } =
+    await supabaseAdmin
+      .from("telegram_connections")
+      .select("user_id, telegram_chat_id")
+      .in("user_id", recipientIds);
+
+  if (connectionError) {
+    throw new Error(
+      `Could not retrieve Telegram connections: ${connectionError.message}`
+    );
+  }
+
+  const connectionMap = new Map(
+    (connections || []).map((connection) => [
+      connection.user_id,
+      connection.telegram_chat_id,
+    ])
+  );
+
+  const text = `${title}\n\n${message}`;
+
+  let sent = 0;
+  let failed = 0;
+  let skipped = 0;
+
+  const details: {
+    userId: string;
+    status: "sent" | "failed" | "skipped";
+    error?: string;
+  }[] = [];
+
+  // Send sequentially to avoid overwhelming the Telegram Bot API.
+  for (const userId of recipientIds) {
+    const chatId = connectionMap.get(userId);
+
+    if (!chatId) {
+      skipped++;
+      details.push({
+        userId,
+        status: "skipped",
+      });
+      continue;
+    }
+
+    try {
+      const response = await fetch(
+        `https://api.telegram.org/bot${botToken}/sendMessage`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text,
+            disable_web_page_preview: true,
+          }),
+          cache: "no-store",
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.ok) {
+        throw new Error(
+          result.description || "Telegram delivery failed."
+        );
+      }
+
+      sent++;
+
+      details.push({
+        userId,
+        status: "sent",
+      });
+    } catch (error) {
+      failed++;
+
+      details.push({
+        userId,
+        status: "failed",
+        error:
+          error instanceof Error
+            ? error.message
+            : "Unknown Telegram delivery error.",
+      });
+    }
+  }
+
+  return {
+    success: true,
+    total: recipientIds.length,
+    sent,
+    failed,
+    skipped,
+    details,
+
+    // Notification history is not persisted by this action yet.
+    historySaved: false,
+  };
+}
