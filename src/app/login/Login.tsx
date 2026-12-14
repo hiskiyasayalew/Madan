@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState, useEffect } from 'react';
@@ -20,6 +21,7 @@ const SLIDESHOW_IMAGES = [
 const SMOOTH_EASE = [0.22, 1, 0.36, 1] as const;
 
 const preloadedImages = new Set<string>();
+
 function preloadImage(src?: string) {
   if (!src || typeof window === "undefined" || preloadedImages.has(src)) return;
   preloadedImages.add(src);
@@ -29,7 +31,7 @@ function preloadImage(src?: string) {
 }
 
 const AlertPopup = ({ message, onClose, t }: { message: string; onClose: () => void; t: any }) => (
-  <motion.div 
+  <motion.div
     initial={{ opacity: 0 }}
     animate={{ opacity: 1 }}
     exit={{ opacity: 0 }}
@@ -51,8 +53,8 @@ const AlertPopup = ({ message, onClose, t }: { message: string; onClose: () => v
         </svg>
       </div>
       <p className="text-white font-bold text-lg mb-6 leading-relaxed">{message}</p>
-      <button 
-        onClick={onClose} 
+      <button
+        onClick={onClose}
         className="w-full bg-[#6b4e31] hover:bg-[#825f3c] text-white font-bold text-xs sm:text-sm tracking-widest py-3 rounded-full transition-[transform,background-color] duration-150 ease-out shadow-xl active:scale-95 uppercase transform-gpu"
       >
         {t.login.dismiss}
@@ -64,7 +66,7 @@ const AlertPopup = ({ message, onClose, t }: { message: string; onClose: () => v
 export default function Login() {
   const { language } = useLanguage();
   const t = translations[language];
-  
+
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -77,10 +79,14 @@ export default function Login() {
   useEffect(() => {
     const updateDate = () => {
       const now = new Date();
-      const days = language === 'en' 
+      const days = language === 'en'
         ? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
         : ['እሁድ', 'ሰኞ', 'ማክሰኞ', 'ረቡዕ', 'ሐሙስ', 'አርብ', 'ቅዳሜ'];
-      setCurrentDate({ dayName: days[now.getDay()], dayNumber: now.getDate().toString() });
+
+      setCurrentDate({
+        dayName: days[now.getDay()],
+        dayNumber: now.getDate().toString()
+      });
     };
 
     updateDate();
@@ -89,7 +95,6 @@ export default function Login() {
   }, [language]);
 
   useEffect(() => {
-    // Detect and alert if redirect occurred due to inactivity timeout
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       if (params.get('reason') === 'timeout') {
@@ -106,20 +111,24 @@ export default function Login() {
     const interval = setInterval(() => {
       setCurrentImg((prev) => (prev + 1) % SLIDESHOW_IMAGES.length);
     }, 5000);
+
     return () => clearInterval(interval);
   }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     if (e) e.preventDefault();
+
     if (!username || !password) {
       setErrorMsg(t.login.enterCredentials);
       return;
     }
+
     setLoading(true);
     setErrorMsg("");
 
     try {
       const result = await loginUser(username, password);
+
       if (result.success) {
         router.push('/members-panel');
       } else {
@@ -134,14 +143,22 @@ export default function Login() {
 
   const handleSignup = () => router.push('/signup');
 
+  const handleForgotPassword = () => router.push('/forgot-password');
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen w-full bg-black flex items-center justify-center overflow-y-auto font-sans">
         <AnimatePresence>
-          {errorMsg && <AlertPopup message={errorMsg} onClose={() => setErrorMsg("")} t={t} />}
+          {errorMsg && (
+            <AlertPopup
+              message={errorMsg}
+              onClose={() => setErrorMsg("")}
+              t={t}
+            />
+          )}
         </AnimatePresence>
 
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, ease: SMOOTH_EASE }}
@@ -150,7 +167,7 @@ export default function Login() {
         >
           <div className="fixed inset-0 z-0 lg:relative lg:inset-auto lg:z-10 lg:w-full lg:max-w-[550px] lg:aspect-square lg:rounded-[3rem] overflow-hidden bg-neutral-900 lg:shadow-2xl">
             <AnimatePresence initial={false}>
-              <motion.img 
+              <motion.img
                 key={currentImg}
                 src={SLIDESHOW_IMAGES[currentImg]}
                 initial={{ opacity: 0 }}
@@ -160,30 +177,32 @@ export default function Login() {
                 style={{ willChange: "opacity" }}
                 decoding="async"
                 loading="eager"
-                alt="Faith Slideshow" 
+                alt="Faith Slideshow"
                 className="absolute inset-0 w-full h-full object-cover grayscale brightness-[0.35] lg:brightness-75 transform-gpu"
               />
             </AnimatePresence>
 
             <div className="absolute inset-0 z-10 pointer-events-none">
               <div className="absolute top-25 landscape:top-16 sm:top-25 md:top-25 lg:top-10 lg:left-10 lg:right-auto right-8 flex items-center gap-4 text-white">
-                 <div className="text-right lg:text-left">
+                <div className="text-right lg:text-left">
                   <p className="text-xs lg:text-lg font-light opacity-60 leading-none">
                     {currentDate.dayName || "Loading..."}
                   </p>
                   <h1 className="text-3xl lg:text-5xl font-bold tracking-tighter">
-                    {currentDate.dayNumber ? `${currentDate.dayNumber}${getOrdinalSuffix(parseInt(currentDate.dayNumber), language)}` : "Loading..."}
+                    {currentDate.dayNumber
+                      ? `${currentDate.dayNumber}${getOrdinalSuffix(parseInt(currentDate.dayNumber), language)}`
+                      : "Loading..."}
                   </h1>
-                 </div>
+                </div>
               </div>
-              
+
               <div className="hidden lg:block absolute bottom-10 right-10">
                 <img src="/MADAN-White.png" alt="Logo" decoding="async" className="w-7 h-auto opacity-80" />
               </div>
             </div>
           </div>
 
-          <div className="relative z-20 w-full min-h-screen lg:min-h-0 lg:h-auto lg:w-auto flex flex-col items-center lg:items-start justify-center lg:justify-start text-center lg:text-left px-6 sm:px-8 lg:px-0 py-12 lg:py-0 landscape:py-6">
+          <div className="relative z-20 w-full min-h-screen lg:min-h-0 lg:h-auto lg:w-auto flex flex-col items-center lg:items-start justify-center lg:justify-center text-center lg:text-left px-6 sm:px-8 lg:px-0 py-12 lg:py-0">
             <div className="flex flex-col items-center lg:items-start mb-6 lg:mb-10 select-none">
               <p className="text-gray-400 text-lg sm:text-2xl lg:text-2xl font-light leading-none mb-2">
                 {t.login.welcomeBack}
@@ -192,7 +211,7 @@ export default function Login() {
                 {t.login.title}
               </h2>
             </div>
-            
+
             <form onSubmit={handleLogin} className="w-full max-w-[300px] space-y-3 sm:space-y-4 lg:space-y-5">
               <div className="relative">
                 <div className="absolute left-4 top-1/2 -translate-y-1/2 text-amber-500/70 z-10">
@@ -226,6 +245,17 @@ export default function Login() {
                 />
               </div>
 
+              {/* Forgot Password link */}
+              <div className="flex justify-end -mt-1">
+                <button
+                  type="button"
+                  onClick={handleForgotPassword}
+                  className="text-[#a17c56] hover:text-[#c09a70] hover:underline text-xs sm:text-sm font-semibold transition-colors duration-200 cursor-pointer"
+                >
+                  Forgot Password?
+                </button>
+              </div>
+
               <div className="flex flex-col items-center gap-3 sm:gap-4 pt-2 sm:pt-4 lg:pt-6">
                 <button
                   type="submit"
@@ -253,6 +283,7 @@ export default function Login() {
 function getOrdinalSuffix(day: number, language: string): string {
   if (language === 'am') return '';
   if (day > 3 && day < 21) return 'th';
+
   switch (day % 10) {
     case 1: return 'st';
     case 2: return 'nd';

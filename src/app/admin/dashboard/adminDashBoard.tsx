@@ -1765,13 +1765,13 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
 )}
 
       {/* DESKTOP SIDEBAR PANEL */}
-      <aside className="w-72 bg-zinc-950/80 text-white flex-col m-4 rounded-[2rem] shadow-2xl overflow-hidden border border-white/10 backdrop-blur-3xl hidden lg:flex shrink-0">
-        <div className="p-8">
-          <div className="flex items-center space-x-3 text-[#f97316] mb-10">
+      <aside className="w-72 h-[calc(100vh-2rem)] bg-zinc-950/80 text-white flex-col m-4 rounded-[2rem] shadow-2xl overflow-hidden border border-white/10 backdrop-blur-3xl hidden lg:flex shrink-0 sticky top-4">
+        <div className="flex h-full min-h-0 flex-col p-6">
+          <div className="flex shrink-0 items-center space-x-3 text-[#f97316] mb-6 px-2">
             <ShieldCheck size={32} />
             <span className="text-2xl font-black text-white tracking-wider font-display uppercase">Madan</span>
           </div>
-          <nav className="space-y-2">
+          <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-2 pr-2 pb-3 [scrollbar-width:thin] [scrollbar-color:rgba(249,115,22,0.45)_transparent]">
             {[
               { id: 'events', icon: <CalendarIcon />, label: 'Events' },
               { id: 'users', icon: <Users />, label: 'Members' },
@@ -1800,7 +1800,7 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
               </button>
             ))}
           </nav>
-          <div className="mt-8 pt-8 border-t border-white/10 space-y-2">
+          <div className="mt-3 shrink-0 border-t border-white/10 pt-3 space-y-2 bg-zinc-950/80">
             <button 
               type="button"
               onClick={() => {
@@ -1832,9 +1832,9 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
       </aside>
 
       {/* MOBILE BOTTOM NAV BAR */}
-      <nav className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 lg:hidden block w-[94%] max-w-lg">
-        <div className="bg-zinc-900/90 backdrop-blur-3xl px-3 py-2 rounded-3xl shadow-[0_24px_50px_rgba(0,0,0,0.9)] flex items-center justify-between border border-white/10">
-          <div className="flex items-center gap-1 w-full justify-between">
+      <nav className="fixed bottom-3 sm:bottom-5 left-1/2 -translate-x-1/2 z-50 lg:hidden block w-[calc(100%-1rem)] max-w-xl">
+        <div className="bg-zinc-900/95 backdrop-blur-3xl px-2 py-2 rounded-2xl sm:rounded-3xl shadow-[0_24px_50px_rgba(0,0,0,0.9)] border border-white/10 overflow-hidden">
+          <div className="flex items-center gap-1 w-full overflow-x-auto overscroll-x-contain scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {[
               { id: 'events', icon: <CalendarIcon size={18} />, label: 'Events' },
               { id: 'users', icon: <Users size={18} />, label: 'Members' },
@@ -1857,12 +1857,12 @@ const systemManagers = subAdmins.filter(a => a.assigned_service?.some((s: string
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id as TabType)}
-                  className={`flex flex-col items-center justify-center py-1.5 px-2 rounded-2xl transition-all flex-1 relative ${
+                  className={`flex shrink-0 min-w-[58px] flex-col items-center justify-center py-2 px-2 rounded-xl sm:rounded-2xl transition-all relative ${
                     isActive ? 'text-[#f97316] bg-white/5 font-black' : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   {item.icon}
-                  <span className="text-[8px] font-bold uppercase mt-1 tracking-wider truncate max-w-[50px]">{item.label}</span>
+                  <span className="text-[8px] sm:text-[9px] font-bold uppercase mt-1 tracking-wider truncate max-w-[58px]">{item.label}</span>
                   {item.hasBadge && (
                     <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-red-500 rounded-full animate-pulse" />
                   )}
